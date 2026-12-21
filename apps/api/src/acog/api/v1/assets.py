@@ -186,7 +186,7 @@ async def get_asset_download_url(
     settings = get_settings()
     download_url = asset.uri  # Default to URI
 
-    if asset.storage_bucket and asset.storage_key:
+    if settings.text_mode != "fixture" and asset.storage_bucket and asset.storage_key:
         try:
             import boto3
             from botocore.config import Config
@@ -266,7 +266,7 @@ async def update_asset(
     if asset_data.name is not None:
         asset.name = asset_data.name
     if asset_data.metadata is not None:
-        asset.metadata = asset_data.metadata
+        asset.asset_meta = asset_data.metadata
     if asset_data.is_primary is not None:
         # If setting as primary, unset other primaries of same type
         if asset_data.is_primary:

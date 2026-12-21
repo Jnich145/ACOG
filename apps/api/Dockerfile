@@ -29,14 +29,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 FROM base AS dependencies
 
 # Install Poetry
-RUN pip install poetry==1.7.1
+RUN pip install poetry==2.3.2
 
 # Configure Poetry to not create virtual environment
 ENV POETRY_NO_INTERACTION=1 \
     POETRY_VIRTUALENVS_CREATE=false
 
 # Copy dependency files
-COPY pyproject.toml poetry.lock* ./
+COPY pyproject.toml poetry.lock ./
 
 # Install dependencies (production only)
 RUN poetry install --no-root --only main
@@ -48,6 +48,7 @@ FROM dependencies AS development
 
 # Install dev dependencies
 RUN poetry install --no-root
+COPY tests/ /app/tests/
 
 # Copy application code
 COPY src/ /app/src/

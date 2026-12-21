@@ -14,13 +14,17 @@ import logging
 import time
 from dataclasses import dataclass, field
 from decimal import Decimal
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
+
+if TYPE_CHECKING:
+    from acog.integrations.fixtures import FixtureClient
 
 from openai import APIConnectionError, APIStatusError, OpenAI, RateLimitError
 from pydantic import BaseModel
 
 from acog.core.config import Settings, get_settings
-from acog.core.exceptions import ExternalServiceError, RateLimitError as ACOGRateLimitError
+from acog.core.exceptions import ExternalServiceError
+from acog.core.exceptions import RateLimitError as ACOGRateLimitError
 
 logger = logging.getLogger(__name__)
 
@@ -191,6 +195,8 @@ class OpenAIClient:
             max_delay: Maximum delay in seconds between retries
         """
         self._settings = settings or get_settings()
+        if self._settings.text_mode == "fixture":
+            raise ValueError("OpenAI is disabled in fixture mode")
         self._api_key = api_key or self._settings.openai_api_key
         self._client = OpenAI(api_key=self._api_key)
         self._max_retries = max_retries
@@ -746,7 +752,7 @@ class OpenAIClient:
             ) from e
 
 
-def get_openai_client(settings: Settings | None = None) -> OpenAIClient:
+def get_openai_client(settings: Settings | None = None) -> "OpenAIClient | FixtureClient":
     """
     Factory function to create an OpenAI client.
 
@@ -758,4 +764,8 @@ def get_openai_client(settings: Settings | None = None) -> OpenAIClient:
     Returns:
         Configured OpenAIClient instance
     """
+    settings = settings or get_settings()
+    if settings.text_mode == "fixture":
+        from acog.integrations.fixtures import FixtureClient
+        return FixtureClient()
     return OpenAIClient(settings=settings)

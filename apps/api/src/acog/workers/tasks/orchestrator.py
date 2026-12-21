@@ -23,6 +23,7 @@ from uuid import UUID
 
 from celery import chain, shared_task
 
+from acog.core.config import get_settings
 from acog.core.exceptions import NotFoundError, ValidationError
 from acog.models import EpisodeStatus, PipelineStage
 from acog.workers.celery_app import celery_app
@@ -655,6 +656,7 @@ STAGE_1_STAGES = [
 def run_stage_1_pipeline(
     self,
     episode_id: str,
+    expected_mode: str = "live",
 ) -> dict[str, Any]:
     """
     Run Stage 1 pipeline: planning -> scripting -> metadata.
@@ -681,6 +683,7 @@ def run_stage_1_pipeline(
         - error: Error message if failed
     """
     from datetime import UTC, datetime
+
     from acog.models import Job, JobStatus
 
     logger.info(
@@ -699,6 +702,17 @@ def run_stage_1_pipeline(
         episode = get_episode_with_channel(db, episode_id)
         if not episode:
             raise NotFoundError("Episode", episode_id)
+
+        if get_settings().text_mode != expected_mode:
+            reason = "API and worker text modes differ. No generation attempted."
+            if self.request.id:
+                parent = db.query(Job).filter_by(
+                    episode_id=episode.id, celery_task_id=self.request.id, stage="stage_1_pipeline",
+                ).first()
+                if parent:
+                    parent.fail(reason)
+                    db.commit()
+            raise ValueError(reason)
 
         if episode.status not in [
             EpisodeStatus.IDEA,

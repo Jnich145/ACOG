@@ -361,7 +361,10 @@ class EpisodeResponse(BaseModel):
             notes=episode.idea.get("notes"),
             auto_advance=episode.idea.get("auto_advance", False),
             plan=episode.plan if include_plan else None,
-            script=None,  # Would need to parse from episode.script
+            script=(
+                ScriptContent.model_validate({**(episode.script_metadata or {}), "full_text": episode.script})
+                if include_script and episode.script else None
+            ),
             metadata=episode.episode_meta,
             pipeline_state=pipeline_state,
             asset_count=episode.asset_count if hasattr(episode, "asset_count") else 0,

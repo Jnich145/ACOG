@@ -34,7 +34,8 @@ from acog.integrations import (
     StorageClient,
     VoiceSettings,
 )
-from acog.models import AssetType, EpisodeStatus, JobStatus, PipelineStage
+from acog.integrations.fixtures import FixtureStorage
+from acog.models import AssetType, EpisodeStatus, Job, JobStatus, PipelineStage
 from acog.services import MetadataService, PlanningService, ScriptService
 from acog.workers.celery_app import calculate_retry_countdown, celery_app, get_retry_policy
 from acog.workers.utils import (
@@ -70,6 +71,7 @@ def _fake_audio_generation(
     Creates proper Job and Asset records without calling ElevenLabs.
     """
     from uuid import UUID
+
     from acog.integrations import StorageClient
 
     logger.info(
@@ -169,6 +171,7 @@ def _fake_avatar_generation(
     Creates proper Job and Asset records without calling HeyGen.
     """
     from uuid import UUID, uuid4
+
     from acog.integrations import StorageClient
 
     logger.info(
@@ -276,6 +279,7 @@ def _fake_broll_generation(
     # TODO: Consider adding partial success tracking if some clips fail in real mode
     """
     from uuid import UUID, uuid4
+
     from acog.integrations import StorageClient
 
     logger.info(
@@ -509,7 +513,7 @@ def run_planning_stage(
 
             # Create plan asset record
             plan_content = result.plan.model_dump_json(indent=2).encode("utf-8")
-            storage = StorageClient(settings=settings)
+            storage = FixtureStorage(settings) if settings.text_mode == "fixture" else StorageClient(settings=settings)
             storage_result = storage.upload_episode_asset(
                 data=plan_content,
                 episode_id=UUID(episode_id),
@@ -526,7 +530,7 @@ def run_planning_stage(
                 uri=storage_result.uri,
                 storage_bucket=storage_result.bucket,
                 storage_key=storage_result.key,
-                provider="openai",
+                provider="fixture" if settings.text_mode == "fixture" else "openai",
                 mime_type="application/json",
                 file_size_bytes=storage_result.file_size_bytes,
                 metadata={
@@ -621,7 +625,7 @@ def run_planning_stage(
 
             # Check if we should retry
             retry_policy = get_retry_policy(stage)
-            if self.request.retries < retry_policy["max_retries"]:
+            if settings.text_mode != "fixture" and self.request.retries < retry_policy["max_retries"]:
                 countdown = calculate_retry_countdown(stage, self.request.retries)
                 logger.info(
                     f"Retrying planning stage for episode {episode_id} in {countdown}s",
@@ -764,6 +768,13 @@ def run_scripting_stage(
                 )
 
             # Create script service and generate script
+            if (settings.text_mode == "fixture"
+                    and "fail-scripting-once" in (episode.idea.get("tags") or [])
+                    and not db.query(Job.id).filter(
+                        Job.episode_id == episode.id, Job.stage == stage, Job.status == JobStatus.FAILED,
+                    ).first()):
+                raise ValueError("Demo interruption. Retry scripting to finish this episode.")
+
             script_service = ScriptService(db=db)
             result = script_service.generate_script(
                 episode_id=UUID(episode_id),
@@ -772,7 +783,7 @@ def run_scripting_stage(
 
             # Upload script to storage
             script_content = result.formatted_script.encode("utf-8")
-            storage = StorageClient(settings=settings)
+            storage = FixtureStorage(settings) if settings.text_mode == "fixture" else StorageClient(settings=settings)
             storage_result = storage.upload_episode_asset(
                 data=script_content,
                 episode_id=UUID(episode_id),
@@ -789,7 +800,7 @@ def run_scripting_stage(
                 uri=storage_result.uri,
                 storage_bucket=storage_result.bucket,
                 storage_key=storage_result.key,
-                provider="openai",
+                provider="fixture" if settings.text_mode == "fixture" else "openai",
                 mime_type="text/markdown",
                 file_size_bytes=storage_result.file_size_bytes,
                 metadata={
@@ -868,7 +879,7 @@ def run_scripting_stage(
             )
 
             retry_policy = get_retry_policy(stage)
-            if self.request.retries < retry_policy["max_retries"]:
+            if settings.text_mode != "fixture" and self.request.retries < retry_policy["max_retries"]:
                 countdown = calculate_retry_countdown(stage, self.request.retries)
                 update_episode_pipeline_state(
                     db, episode_id, stage, "running",
@@ -996,7 +1007,7 @@ def run_metadata_stage(
 
             # Upload metadata to storage
             metadata_content = result.metadata.model_dump_json(indent=2).encode("utf-8")
-            storage = StorageClient(settings=settings)
+            storage = FixtureStorage(settings) if settings.text_mode == "fixture" else StorageClient(settings=settings)
             storage_result = storage.upload_episode_asset(
                 data=metadata_content,
                 episode_id=UUID(episode_id),
@@ -1013,7 +1024,7 @@ def run_metadata_stage(
                 uri=storage_result.uri,
                 storage_bucket=storage_result.bucket,
                 storage_key=storage_result.key,
-                provider="openai",
+                provider="fixture" if settings.text_mode == "fixture" else "openai",
                 mime_type="application/json",
                 file_size_bytes=storage_result.file_size_bytes,
                 metadata={
@@ -1099,7 +1110,7 @@ def run_metadata_stage(
             )
 
             retry_policy = get_retry_policy(stage)
-            if self.request.retries < retry_policy["max_retries"]:
+            if settings.text_mode != "fixture" and self.request.retries < retry_policy["max_retries"]:
                 countdown = calculate_retry_countdown(stage, self.request.retries)
                 update_episode_pipeline_state(
                     db, episode_id, stage, "running",

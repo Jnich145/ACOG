@@ -1,0 +1,9 @@
+*
+!Dockerfile
+!pyproject.toml
+!poetry.lock
+!src
+!alembic
+!alembic.ini
+!tests
+**/__pycache__
