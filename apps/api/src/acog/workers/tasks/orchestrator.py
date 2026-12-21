@@ -18,15 +18,14 @@ Full Pipeline (Future):
 """
 
 import logging
+from decimal import Decimal
 from typing import Any
-from uuid import UUID
 
-from celery import chain, shared_task
+from celery import Task, chain, shared_task
 
 from acog.core.config import get_settings
 from acog.core.exceptions import NotFoundError, ValidationError
 from acog.models import EpisodeStatus, PipelineStage
-from acog.workers.celery_app import celery_app
 from acog.workers.tasks.pipeline import (
     run_audio_stage,
     run_avatar_stage,
@@ -60,7 +59,7 @@ PIPELINE_STAGE_ORDER = [
 ]
 
 # Map stage names to their task functions
-STAGE_TASKS = {
+STAGE_TASKS: dict[str, "Task[..., dict[str, Any]]"] = {
     PipelineStage.PLANNING.value: run_planning_stage,
     PipelineStage.SCRIPTING.value: run_scripting_stage,
     PipelineStage.METADATA.value: run_metadata_stage,
@@ -86,7 +85,7 @@ def get_stages_from(start_stage: str) -> list[PipelineStage]:
     try:
         start_stage_enum = PipelineStage(start_stage)
     except ValueError:
-        raise ValueError(f"Invalid pipeline stage: {start_stage}")
+        raise ValueError(f"Invalid pipeline stage: {start_stage}") from None
 
     start_idx = PIPELINE_STAGE_ORDER.index(start_stage_enum)
     return PIPELINE_STAGE_ORDER[start_idx:]
@@ -106,7 +105,7 @@ def get_stages_from(start_stage: str) -> list[PipelineStage]:
     soft_time_limit=3540,
 )
 def run_full_pipeline(
-    self,
+    _task: "Task[..., dict[str, Any]]",
     episode_id: str,
     skip_stages: list[str] | None = None,
     broll_max_clips: int = 3,
@@ -255,7 +254,7 @@ def run_full_pipeline(
     soft_time_limit=3540,
 )
 def run_pipeline_from_stage(
-    self,
+    _task: "Task[..., dict[str, Any]]",
     episode_id: str,
     start_stage: str,
     skip_stages: list[str] | None = None,
@@ -302,24 +301,25 @@ def run_pipeline_from_stage(
                 message=str(e),
                 field="start_stage",
                 details={"valid_stages": [s.value for s in PIPELINE_STAGE_ORDER]},
-            )
+            ) from e
 
         # Check prerequisites for the start stage
         if start_stage != PipelineStage.PLANNING.value:
             # Verify previous stages are completed
             start_idx = PIPELINE_STAGE_ORDER.index(PipelineStage(start_stage))
             for prev_stage in PIPELINE_STAGE_ORDER[:start_idx]:
-                if not episode.is_stage_complete(prev_stage.value):
-                    # Check if it's in the skip list
-                    if prev_stage.value not in skip_stages_set:
-                        raise ValidationError(
-                            message=f"Cannot start from {start_stage}: prerequisite stage {prev_stage.value} not completed",
-                            field="start_stage",
-                            details={
-                                "incomplete_prerequisite": prev_stage.value,
-                                "stage_status": episode.get_stage_status(prev_stage.value),
-                            },
-                        )
+                if (
+                    prev_stage.value not in skip_stages_set
+                    and not episode.is_stage_complete(prev_stage.value)
+                ):
+                    raise ValidationError(
+                        message=f"Cannot start from {start_stage}: prerequisite stage {prev_stage.value} not completed",
+                        field="start_stage",
+                        details={
+                            "incomplete_prerequisite": prev_stage.value,
+                            "stage_status": episode.get_stage_status(prev_stage.value),
+                        },
+                    )
 
         # Clear any failed status if resuming
         if episode.status == EpisodeStatus.FAILED:
@@ -424,7 +424,7 @@ def run_pipeline_from_stage(
     reject_on_worker_lost=True,
 )
 def run_single_stage(
-    self,
+    _task: "Task[..., dict[str, Any]]",
     episode_id: str,
     stage: str,
     **kwargs: Any,
@@ -475,7 +475,7 @@ def run_single_stage(
     name="acog.workers.tasks.orchestrator.check_pipeline_status",
 )
 def check_pipeline_status(
-    self,
+    _task: "Task[..., dict[str, Any]]",
     episode_id: str,
 ) -> dict[str, Any]:
     """
@@ -549,7 +549,7 @@ def check_pipeline_status(
     name="acog.workers.tasks.orchestrator.finalize_pipeline",
 )
 def finalize_pipeline(
-    self,
+    _task: "Task[..., dict[str, Any]]",
     episode_id: str,
 ) -> dict[str, Any]:
     """
@@ -654,7 +654,7 @@ STAGE_1_STAGES = [
     soft_time_limit=1740,
 )
 def run_stage_1_pipeline(
-    self,
+    self: "Task[..., dict[str, Any]]",
     episode_id: str,
     expected_mode: str = "live",
 ) -> dict[str, Any]:
@@ -896,7 +896,7 @@ def run_stage_1_pipeline(
                     "total_tokens_used": total_tokens_used,
                     "asset_ids": all_asset_ids,
                 }
-                parent_job.cost_usd = total_cost_usd
+                parent_job.cost_usd = Decimal(str(total_cost_usd))
                 parent_job.tokens_used = total_tokens_used
                 db.commit()
 

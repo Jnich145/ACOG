@@ -20,6 +20,8 @@ if TYPE_CHECKING:
     from acog.integrations.fixtures import FixtureClient
 
 from openai import APIConnectionError, APIStatusError, OpenAI, RateLimitError
+from openai.types.chat import ChatCompletionMessageParam
+from openai.types.chat.completion_create_params import ResponseFormat
 from pydantic import BaseModel
 
 from acog.core.config import Settings, get_settings
@@ -226,7 +228,7 @@ class OpenAIClient:
         delay = min(self._base_delay * (2 ** attempt), self._max_delay)
         # Add jitter (10-30% of delay)
         jitter = delay * (0.1 + 0.2 * random.random())
-        return delay + jitter
+        return float(delay + jitter)
 
     def _update_total_usage(self, usage: TokenUsage) -> None:
         """Update cumulative token usage."""
@@ -237,7 +239,7 @@ class OpenAIClient:
 
     def complete(
         self,
-        messages: list[dict[str, str]],
+        messages: list[ChatCompletionMessageParam],
         model: str | None = None,
         temperature: float = 0.7,
         max_tokens: int | None = None,
@@ -270,7 +272,7 @@ class OpenAIClient:
 
         # Prepend system message if provided
         if system_message:
-            messages = [{"role": "system", "content": system_message}] + messages
+            messages = [{"role": "system", "content": system_message}, *messages]
 
         logger.info(
             "OpenAI completion request",
@@ -290,7 +292,7 @@ class OpenAIClient:
 
                 response = self._client.chat.completions.create(
                     model=model,
-                    messages=messages,  # type: ignore[arg-type]
+                    messages=messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
                     stop=stop,
@@ -422,7 +424,7 @@ class OpenAIClient:
 
     def complete_json(
         self,
-        messages: list[dict[str, str]],
+        messages: list[ChatCompletionMessageParam],
         model: str | None = None,
         json_schema: dict[str, Any] | None = None,
         schema_name: str = "response",
@@ -459,10 +461,10 @@ class OpenAIClient:
 
         # Prepend system message if provided
         if system_message:
-            messages = [{"role": "system", "content": system_message}] + messages
+            messages = [{"role": "system", "content": system_message}, *messages]
 
         # Build response_format for structured output
-        response_format: dict[str, Any] = {"type": "json_object"}
+        response_format: ResponseFormat = {"type": "json_object"}
 
         # Use structured output with schema if provided (for supported models)
         if json_schema:
@@ -494,7 +496,7 @@ class OpenAIClient:
 
                 response = self._client.chat.completions.create(
                     model=model,
-                    messages=messages,  # type: ignore[arg-type]
+                    messages=messages,
                     temperature=temperature,
                     max_tokens=max_tokens,
                     response_format=response_format,
@@ -678,6 +680,8 @@ class OpenAIClient:
 
         # Resolve all refs in the schema
         resolved = resolve_ref(schema)
+        if not isinstance(resolved, dict):
+            raise ValueError("The root schema must resolve to an object")
 
         # Remove $defs as they're now inlined
         if "$defs" in resolved:
@@ -687,7 +691,7 @@ class OpenAIClient:
 
     def complete_with_schema(
         self,
-        messages: list[dict[str, str]],
+        messages: list[ChatCompletionMessageParam],
         response_model: type[T],
         model: str | None = None,
         temperature: float = 0.7,

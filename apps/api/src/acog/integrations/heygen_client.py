@@ -10,9 +10,10 @@ This module provides integration with HeyGen's API for:
 API Reference: https://docs.heygen.com/reference
 """
 
+import contextlib
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal
 from enum import Enum
 from typing import Any
@@ -79,10 +80,8 @@ class Avatar:
         """Create Avatar from API response."""
         avatar_type = AvatarType.AVATAR
         if data.get("avatar_type"):
-            try:
+            with contextlib.suppress(ValueError):
                 avatar_type = AvatarType(data["avatar_type"])
-            except ValueError:
-                pass
 
         return cls(
             avatar_id=data.get("avatar_id") or data.get("id", ""),
@@ -557,7 +556,7 @@ class HeyGenClient(SyncBaseHTTPClient):
         Raises:
             ExternalServiceError: If status check fails
         """
-        response = self._get(f"video_status.get", params={"video_id": video_id})
+        response = self._get("video_status.get", params={"video_id": video_id})
         data = response.json()
 
         job_data = data.get("data", {})

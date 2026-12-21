@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import DynamicMapped, Mapped, mapped_column, relationship
 
 from acog.models.base import Base, TimestampMixin
 from acog.models.enums import EpisodeStatus, IdeaSource
@@ -183,14 +183,14 @@ class Episode(Base, TimestampMixin):
         "Channel",
         back_populates="episodes",
     )
-    assets: Mapped[list["Asset"]] = relationship(
+    assets: DynamicMapped["Asset"] = relationship(
         "Asset",
         back_populates="episode",
         lazy="dynamic",
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
-    jobs: Mapped[list["Job"]] = relationship(
+    jobs: DynamicMapped["Job"] = relationship(
         "Job",
         back_populates="episode",
         lazy="dynamic",
@@ -253,7 +253,9 @@ class Episode(Base, TimestampMixin):
         Returns:
             Status string ('pending', 'running', 'completed', 'failed')
         """
-        return self.pipeline_state.get(stage, {}).get("status", "pending")
+        state = (self.pipeline_state or {}).get(stage)
+        status = state.get("status") if isinstance(state, dict) else None
+        return status if isinstance(status, str) else "pending"
 
     def is_stage_complete(self, stage: str) -> bool:
         """Check if a pipeline stage is complete."""
@@ -300,7 +302,7 @@ class Episode(Base, TimestampMixin):
         from acog.models.asset import Asset
 
         return (
-            self.assets.filter(Asset.deleted_at.is_(None))  # type: ignore[union-attr]
+            self.assets.filter(Asset.deleted_at.is_(None))
             .count()
         )
 
@@ -311,7 +313,7 @@ class Episode(Base, TimestampMixin):
         from acog.models.job import Job
 
         return (
-            self.jobs.filter(  # type: ignore[union-attr]
+            self.jobs.filter(
                 Job.status.in_([JobStatus.QUEUED, JobStatus.RUNNING])
             )
             .count()

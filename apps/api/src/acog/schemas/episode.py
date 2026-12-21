@@ -11,8 +11,17 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from acog.models.enums import EpisodeStatus, IdeaSource, Priority
+from acog.models.asset import Asset
+from acog.models.enums import AssetType, EpisodeStatus, IdeaSource, Priority
 from acog.schemas.common import ApiResponse, PaginationMeta
+
+
+class EpisodeAsset(BaseModel):
+    """An asset reference without storage paths or provider metadata."""
+
+    id: UUID
+    type: AssetType
+    filename: str | None
 
 
 class StageStatus(BaseModel):
@@ -296,7 +305,7 @@ class EpisodeResponse(BaseModel):
 
     # Asset summary
     asset_count: int = Field(default=0, description="Number of assets")
-    assets: list[Any] = Field(default_factory=list, description="Associated assets")
+    assets: list[EpisodeAsset] = Field(default_factory=list, description="Associated assets")
 
     # Publishing
     published_url: str | None = Field(description="Published video URL")
@@ -313,7 +322,7 @@ class EpisodeResponse(BaseModel):
         episode: Any,
         include_plan: bool = True,
         include_script: bool = True,
-        include_assets: bool = True,
+        include_assets: bool = False,
     ) -> "EpisodeResponse":
         """
         Create response from episode model with optional field inclusion.
@@ -377,7 +386,14 @@ class EpisodeResponse(BaseModel):
             metadata=episode.episode_meta,
             pipeline_state=pipeline_state,
             asset_count=episode.asset_count if hasattr(episode, "asset_count") else 0,
-            assets=[],  # Would populate if include_assets
+            assets=[
+                EpisodeAsset(
+                    id=asset.id,
+                    type=asset.type,
+                    filename=asset.name.replace("\\", "/").rsplit("/", 1)[-1] if asset.name else None,
+                )
+                for asset in episode.assets.filter(Asset.deleted_at.is_(None)).order_by(Asset.id)
+            ] if include_assets else [],
             published_url=episode.published_url,
             published_at=episode.published_at,
             created_at=episode.created_at,

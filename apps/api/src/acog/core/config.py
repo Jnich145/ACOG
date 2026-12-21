@@ -7,10 +7,17 @@ providing type-safe access to all application settings.
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Self
+from typing import TYPE_CHECKING, Literal, Self
 
-from pydantic import Field, computed_field, model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Pydantic wraps a bare computed field in a property. Expose the same
+# descriptor to type checkers, which otherwise infer a bound method.
+if TYPE_CHECKING:
+    computed_property = property
+else:
+    from pydantic import computed_field as computed_property
 
 
 class Settings(BaseSettings):
@@ -131,20 +138,17 @@ class Settings(BaseSettings):
             raise ValueError("Live mode requires OpenAI and S3 credentials")
         return self
 
-    @computed_field
-    @property
+    @computed_property
     def is_development(self) -> bool:
         """Check if running in development environment."""
         return self.environment == "development"
 
-    @computed_field
-    @property
+    @computed_property
     def is_production(self) -> bool:
         """Check if running in production environment."""
         return self.environment == "production"
 
-    @computed_field
-    @property
+    @computed_property
     def sync_database_url(self) -> str:
         """
         Get synchronous database URL.

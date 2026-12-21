@@ -4,21 +4,21 @@ Episode CRUD endpoints.
 Provides endpoints for creating, reading, updating, and deleting episodes.
 """
 
+import contextlib
 import re
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from acog.core.database import get_db
 from acog.core.dependencies import IdempotencyKey, Pagination
 from acog.core.exceptions import ConflictError, NotFoundError, ValidationError
 from acog.models.channel import Channel
-from acog.models.episode import Episode
 from acog.models.enums import EpisodeStatus, IdeaSource, Priority
+from acog.models.episode import Episode
 from acog.schemas.common import ApiResponse, DeleteResponse, PaginationMeta
 from acog.schemas.episode import (
     EpisodeCreate,
@@ -186,10 +186,8 @@ async def list_episodes(
         statuses = [s.strip() for s in status_filter.split(",")]
         status_enums = []
         for s in statuses:
-            try:
+            with contextlib.suppress(ValueError):
                 status_enums.append(EpisodeStatus(s))
-            except ValueError:
-                pass
         if status_enums:
             query = query.filter(Episode.status.in_(status_enums))
 
@@ -248,7 +246,7 @@ async def list_episodes(
 async def get_episode(
     episode_id: UUID,
     db: Session = Depends(get_db),
-    include_assets: bool = Query(default=True, description="Include asset list"),
+    include_assets: bool = Query(default=False, description="Include active asset references"),
     include_plan: bool = Query(default=True, description="Include full plan"),
     include_script: bool = Query(default=True, description="Include full script"),
 ) -> ApiResponse[EpisodeResponse]:
@@ -425,8 +423,8 @@ async def cancel_episode(
         NotFoundError: If episode not found
         ValidationError: If episode cannot be cancelled
     """
-    from acog.models.job import Job
     from acog.models.enums import JobStatus
+    from acog.models.job import Job
 
     episode = (
         db.query(Episode)

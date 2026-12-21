@@ -11,6 +11,7 @@ API Reference: https://elevenlabs.io/docs/api-reference
 """
 
 import logging
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -397,7 +398,10 @@ class ElevenLabsClient(SyncBaseHTTPClient):
             Dictionary with subscription details
         """
         response = self._get("user/subscription")
-        return response.json()
+        subscription = response.json()
+        if not isinstance(subscription, dict):
+            raise ExternalServiceError(service="ElevenLabs", message="Invalid subscription response")
+        return subscription
 
     def generate_speech(
         self,
@@ -580,7 +584,7 @@ class ElevenLabsClient(SyncBaseHTTPClient):
         voice_id: str,
         model_id: str = "eleven_multilingual_v2",
         voice_settings: VoiceSettings | None = None,
-    ):
+    ) -> Iterator[bytes]:
         """
         Generate speech with streaming response.
 
@@ -621,8 +625,7 @@ class ElevenLabsClient(SyncBaseHTTPClient):
             json=payload,
             headers=headers,
         ) as response:
-            for chunk in response.iter_bytes():
-                yield chunk
+            yield from response.iter_bytes()
 
         # Update usage tracking
         character_count = len(text)

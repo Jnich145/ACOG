@@ -10,7 +10,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from celery import shared_task
+from celery import Task, shared_task
 from celery.result import AsyncResult
 
 from acog.models import Job, JobStatus
@@ -40,7 +40,7 @@ def check_celery_task_exists(celery_task_id: str) -> tuple[bool, str | None]:
         return False, None
 
     try:
-        result = AsyncResult(celery_task_id, app=celery_app)
+        result: AsyncResult[object] = AsyncResult(celery_task_id, app=celery_app)
         state = result.state
 
         # PENDING can mean either:
@@ -93,7 +93,7 @@ def is_task_actually_running(job: Job) -> bool:
     acks_late=True,
 )
 def cleanup_orphaned_jobs(
-    self,
+    _task: "Task[..., dict[str, Any]]",
     max_age_minutes: int = DEFAULT_MAX_AGE_MINUTES,
 ) -> dict[str, Any]:
     """
@@ -193,7 +193,7 @@ def cleanup_orphaned_jobs(
     bind=True,
     name="acog.workers.tasks.maintenance.sync_job_states",
 )
-def sync_job_states(self) -> dict[str, Any]:
+def sync_job_states(_task: "Task[..., dict[str, Any]]") -> dict[str, Any]:
     """
     Synchronize database job states with Celery task states.
 
@@ -223,25 +223,24 @@ def sync_job_states(self) -> dict[str, Any]:
                 continue
 
             # Map Celery states to job actions
-            if state in {"SUCCESS", "FAILURE", "REVOKED"}:
-                if job.status == JobStatus.RUNNING:
-                    # Task finished but job wasn't updated - sync it
-                    if state == "SUCCESS":
-                        # We don't have the result here, just mark sync needed
-                        logger.warning(
-                            f"Job {job.id} Celery task completed but job still running",
-                            extra={"job_id": str(job.id), "celery_state": state},
-                        )
-                    elif state == "FAILURE":
-                        job.status = JobStatus.FAILED
-                        job.error_message = "Task failed (detected during sync)"
-                        job.completed_at = datetime.now(UTC)
-                        synced_count += 1
-                    elif state == "REVOKED":
-                        job.status = JobStatus.CANCELLED
-                        job.error_message = "Task revoked"
-                        job.completed_at = datetime.now(UTC)
-                        synced_count += 1
+            if state in {"SUCCESS", "FAILURE", "REVOKED"} and job.status == JobStatus.RUNNING:
+                # Task finished but job wasn't updated - sync it
+                if state == "SUCCESS":
+                    # We don't have the result here, just mark sync needed
+                    logger.warning(
+                        f"Job {job.id} Celery task completed but job still running",
+                        extra={"job_id": str(job.id), "celery_state": state},
+                    )
+                elif state == "FAILURE":
+                    job.status = JobStatus.FAILED
+                    job.error_message = "Task failed (detected during sync)"
+                    job.completed_at = datetime.now(UTC)
+                    synced_count += 1
+                elif state == "REVOKED":
+                    job.status = JobStatus.CANCELLED
+                    job.error_message = "Task revoked"
+                    job.completed_at = datetime.now(UTC)
+                    synced_count += 1
 
         if synced_count > 0:
             db.commit()

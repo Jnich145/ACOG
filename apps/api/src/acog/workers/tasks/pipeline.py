@@ -22,10 +22,11 @@ import logging
 from typing import Any
 from uuid import UUID
 
-from celery import shared_task
+from celery import Task, shared_task
 from celery.exceptions import MaxRetriesExceededError
+from sqlalchemy.orm import Session
 
-from acog.core.config import get_settings
+from acog.core.config import Settings, get_settings
 from acog.core.exceptions import NotFoundError, PipelineError, ValidationError
 from acog.integrations import (
     ElevenLabsClient,
@@ -35,9 +36,10 @@ from acog.integrations import (
     VoiceSettings,
 )
 from acog.integrations.fixtures import FixtureStorage
+from acog.integrations.storage_client import UploadResult
 from acog.models import AssetType, EpisodeStatus, Job, JobStatus, PipelineStage
 from acog.services import MetadataService, PlanningService, ScriptService
-from acog.workers.celery_app import calculate_retry_countdown, celery_app, get_retry_policy
+from acog.workers.celery_app import calculate_retry_countdown, get_retry_policy
 from acog.workers.utils import (
     create_asset_record,
     create_job_record,
@@ -54,17 +56,35 @@ from acog.workers.utils import (
 logger = logging.getLogger(__name__)
 
 
+def _configured_id(value: object, field: str) -> str | None:
+    """Allow absent media settings, but reject invalid choices before generation."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not value.strip() or value != value.strip():
+        raise ValidationError(message=f"Invalid {field}", field=field)
+    return value
+
+
+def _require_upload(
+    result: UploadResult | None, stage: str, episode_id: str
+) -> UploadResult:
+    """Never persist a media asset when the provider only returned generation data."""
+    if result is None:
+        raise PipelineError("Media upload returned no file", stage=stage, episode_id=episode_id)
+    return result
+
+
 # =============================================================================
 # Fake Media Generation Helpers (for media_mode="fake")
 # =============================================================================
 
 
 def _fake_audio_generation(
-    db,
+    db: Session,
     episode_id: str,
     job_id: str,
     stage: str,
-    settings,
+    settings: Settings,
 ) -> dict[str, Any]:
     """
     Generate a fake audio asset for development/testing.
@@ -160,11 +180,11 @@ def _fake_audio_generation(
 
 
 def _fake_avatar_generation(
-    db,
+    db: Session,
     episode_id: str,
     job_id: str,
     stage: str,
-    settings,
+    settings: Settings,
 ) -> dict[str, Any]:
     """
     Generate a fake avatar video asset for development/testing.
@@ -265,11 +285,11 @@ def _fake_avatar_generation(
 
 
 def _fake_broll_generation(
-    db,
+    db: Session,
     episode_id: str,
     job_id: str,
     stage: str,
-    settings,
+    settings: Settings,
     max_clips: int = 3,
 ) -> dict[str, Any]:
     """
@@ -399,7 +419,7 @@ def _fake_broll_generation(
     retry_jitter=True,
 )
 def run_planning_stage(
-    self,
+    self: "Task[..., dict[str, Any]]",
     episode_id: str,
     job_id: str | None = None,
 ) -> dict[str, Any]:
@@ -643,7 +663,7 @@ def run_planning_stage(
                 )
                 db.commit()
 
-                raise self.retry(countdown=countdown, exc=e)
+                raise self.retry(countdown=countdown, exc=e) from e
 
             # Max retries exceeded - mark as failed
             if job_id:
@@ -677,7 +697,7 @@ def run_planning_stage(
     retry_jitter=True,
 )
 def run_scripting_stage(
-    self,
+    self: "Task[..., dict[str, Any]]",
     episode_id: str,
     job_id: str | None = None,
 ) -> dict[str, Any]:
@@ -886,7 +906,7 @@ def run_scripting_stage(
                     error=f"Retry {self.request.retries + 1}: {error_msg}",
                 )
                 db.commit()
-                raise self.retry(countdown=countdown, exc=e)
+                raise self.retry(countdown=countdown, exc=e) from e
 
             if job_id:
                 update_job_status(db, job_id, JobStatus.FAILED, error_message=error_msg)
@@ -919,7 +939,7 @@ def run_scripting_stage(
     retry_jitter=True,
 )
 def run_metadata_stage(
-    self,
+    self: "Task[..., dict[str, Any]]",
     episode_id: str,
     job_id: str | None = None,
 ) -> dict[str, Any]:
@@ -1117,7 +1137,7 @@ def run_metadata_stage(
                     error=f"Retry {self.request.retries + 1}: {error_msg}",
                 )
                 db.commit()
-                raise self.retry(countdown=countdown, exc=e)
+                raise self.retry(countdown=countdown, exc=e) from e
 
             if job_id:
                 update_job_status(db, job_id, JobStatus.FAILED, error_message=error_msg)
@@ -1151,7 +1171,7 @@ def run_metadata_stage(
     soft_time_limit=540,
 )
 def run_audio_stage(
-    self,
+    self: "Task[..., dict[str, Any]]",
     episode_id: str,
     job_id: str | None = None,
 ) -> dict[str, Any]:
@@ -1266,11 +1286,11 @@ def run_audio_stage(
             # Get voice settings from channel
             channel = episode.channel
             voice_settings_dict = channel.get_voice_settings()
-            voice_id = voice_settings_dict.get("voice_id")
+            voice_id = _configured_id(voice_settings_dict.get("voice_id"), "voice_id")
 
-            if not voice_id:
+            if voice_id is None:
                 # Use default voice
-                voice_id = ElevenLabsClient.DEFAULT_VOICES.get("rachel")
+                voice_id = ElevenLabsClient.DEFAULT_VOICES["rachel"]
                 logger.warning(
                     f"No voice_id configured for channel, using default: {voice_id}",
                     extra={"channel_id": str(channel.id), "voice_id": voice_id},
@@ -1295,14 +1315,16 @@ def run_audio_stage(
                 voice_settings=voice_settings,
             )
 
+            upload = _require_upload(result.storage_result, stage, episode_id)
+
             # Create asset record
             asset = create_asset_record(
                 db=db,
                 episode_id=episode_id,
                 asset_type=AssetType.AUDIO,
-                uri=result.storage_result.uri,
-                storage_bucket=result.storage_result.bucket,
-                storage_key=result.storage_result.key,
+                uri=upload.uri,
+                storage_bucket=upload.bucket,
+                storage_key=upload.key,
                 provider="elevenlabs",
                 provider_job_id=None,  # ElevenLabs is synchronous
                 mime_type=result.content_type,
@@ -1379,14 +1401,14 @@ def run_audio_stage(
             )
 
             retry_policy = get_retry_policy(stage)
-            if self.request.retries < retry_policy["max_retries"]:
+            if not isinstance(e, ValidationError) and self.request.retries < retry_policy["max_retries"]:
                 countdown = calculate_retry_countdown(stage, self.request.retries)
                 update_episode_pipeline_state(
                     db, episode_id, stage, "running",
                     error=f"Retry {self.request.retries + 1}: {error_msg}",
                 )
                 db.commit()
-                raise self.retry(countdown=countdown, exc=e)
+                raise self.retry(countdown=countdown, exc=e) from e
 
             if job_id:
                 update_job_status(db, job_id, JobStatus.FAILED, error_message=error_msg)
@@ -1421,7 +1443,7 @@ def run_audio_stage(
     soft_time_limit=840,
 )
 def run_avatar_stage(
-    self,
+    self: "Task[..., dict[str, Any]]",
     episode_id: str,
     job_id: str | None = None,
 ) -> dict[str, Any]:
@@ -1527,11 +1549,11 @@ def run_avatar_stage(
             # Get avatar settings from channel
             channel = episode.channel
             avatar_settings = channel.get_avatar_settings()
-            avatar_id = avatar_settings.get("avatar_id")
+            avatar_id = _configured_id(avatar_settings.get("avatar_id"), "avatar_id")
 
-            if not avatar_id:
+            if avatar_id is None:
                 # Use default avatar
-                avatar_id = HeyGenClient.DEFAULT_AVATARS.get("josh")
+                avatar_id = HeyGenClient.DEFAULT_AVATARS["josh"]
                 logger.warning(
                     f"No avatar_id configured for channel, using default: {avatar_id}",
                     extra={"channel_id": str(channel.id), "avatar_id": avatar_id},
@@ -1567,14 +1589,16 @@ def run_avatar_stage(
                 storage_client=storage,
             )
 
+            upload = _require_upload(result.storage_result, stage, episode_id)
+
             # Create asset record
             asset = create_asset_record(
                 db=db,
                 episode_id=episode_id,
                 asset_type=AssetType.AVATAR_VIDEO,
-                uri=result.storage_result.uri,
-                storage_bucket=result.storage_result.bucket,
-                storage_key=result.storage_result.key,
+                uri=upload.uri,
+                storage_bucket=upload.bucket,
+                storage_key=upload.key,
                 provider="heygen",
                 provider_job_id=result.video_id,
                 mime_type=result.content_type,
@@ -1653,14 +1677,14 @@ def run_avatar_stage(
             )
 
             retry_policy = get_retry_policy(stage)
-            if self.request.retries < retry_policy["max_retries"]:
+            if not isinstance(e, ValidationError) and self.request.retries < retry_policy["max_retries"]:
                 countdown = calculate_retry_countdown(stage, self.request.retries)
                 update_episode_pipeline_state(
                     db, episode_id, stage, "running",
                     error=f"Retry {self.request.retries + 1}: {error_msg}",
                 )
                 db.commit()
-                raise self.retry(countdown=countdown, exc=e)
+                raise self.retry(countdown=countdown, exc=e) from e
 
             if job_id:
                 update_job_status(db, job_id, JobStatus.FAILED, error_message=error_msg)
@@ -1695,7 +1719,7 @@ def run_avatar_stage(
     soft_time_limit=840,
 )
 def run_broll_stage(
-    self,
+    self: "Task[..., dict[str, Any]]",
     episode_id: str,
     job_id: str | None = None,
     max_clips: int = 3,
@@ -1796,7 +1820,7 @@ def run_broll_stage(
                 raise NotFoundError("Episode", episode_id)
 
             # Extract B-roll prompts from plan and script
-            broll_prompts = []
+            broll_prompts: list[str] = []
 
             # From plan sections
             if episode.plan:
@@ -1853,14 +1877,16 @@ def run_broll_stage(
                     asset_suffix=f"_{i + 1}" if i > 0 else "",
                 )
 
+                upload = _require_upload(result.storage_result, stage, episode_id)
+
                 # Create asset record
                 asset = create_asset_record(
                     db=db,
                     episode_id=episode_id,
                     asset_type=AssetType.B_ROLL,
-                    uri=result.storage_result.uri,
-                    storage_bucket=result.storage_result.bucket,
-                    storage_key=result.storage_result.key,
+                    uri=upload.uri,
+                    storage_bucket=upload.bucket,
+                    storage_key=upload.key,
                     provider="runway",
                     provider_job_id=result.generation_id,
                     mime_type=result.content_type,
@@ -1966,7 +1992,7 @@ def run_broll_stage(
                     error=f"Retry {self.request.retries + 1}: {error_msg}",
                 )
                 db.commit()
-                raise self.retry(countdown=countdown, exc=e)
+                raise self.retry(countdown=countdown, exc=e) from e
 
             if job_id:
                 update_job_status(db, job_id, JobStatus.FAILED, error_message=error_msg)

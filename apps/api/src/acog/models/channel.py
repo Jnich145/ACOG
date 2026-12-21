@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Boolean, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import DynamicMapped, Mapped, mapped_column, relationship
 
 from acog.models.base import Base, TimestampMixin
 
@@ -138,7 +138,7 @@ class Channel(Base, TimestampMixin):
     )
 
     # Relationships
-    episodes: Mapped[list["Episode"]] = relationship(
+    episodes: DynamicMapped["Episode"] = relationship(
         "Episode",
         back_populates="channel",
         lazy="dynamic",
@@ -156,7 +156,7 @@ class Channel(Base, TimestampMixin):
         from acog.models.episode import Episode
 
         return (
-            self.episodes.filter(Episode.deleted_at.is_(None))  # type: ignore[union-attr]
+            self.episodes.filter(Episode.deleted_at.is_(None))
             .count()
         )
 

@@ -20,8 +20,8 @@ from acog.core.config import Settings, get_settings
 from acog.core.exceptions import NotFoundError, PipelineError, ValidationError
 from acog.integrations.openai_client import OpenAIClient, TokenUsage, get_openai_client
 from acog.models.channel import Channel
-from acog.models.episode import Episode
 from acog.models.enums import EpisodeStatus
+from acog.models.episode import Episode
 from acog.models.job import Job
 
 logger = logging.getLogger(__name__)
@@ -294,7 +294,6 @@ Generate complete, production-ready scripts that can be recorded directly."""
     def _build_scripting_prompt(
         self,
         plan: dict[str, Any],
-        channel: Channel,
         refinement_notes: str | None = None,
     ) -> str:
         """
@@ -302,7 +301,6 @@ Generate complete, production-ready scripts that can be recorded directly."""
 
         Args:
             plan: The episode plan dict
-            channel: Channel for context
             refinement_notes: Optional notes for refinement
 
         Returns:
@@ -576,7 +574,6 @@ The script should be immediately usable for recording."""
             system_prompt = self._build_system_prompt(channel)
             user_prompt = self._build_scripting_prompt(
                 plan=episode.plan,
-                channel=channel,
                 refinement_notes=refinement_notes,
             )
 
@@ -766,22 +763,9 @@ The script should be immediately usable for recording."""
         # Extract text from markers
         script = episode.script
 
-        # Find all AVATAR and VO markers
-        avatar_pattern = r'\[AVATAR:\s*([^\]]+)\]'
-        vo_pattern = r'\[VO:\s*([^\]]+)\]'
-
-        avatar_matches = re.findall(avatar_pattern, script)
-        vo_matches = re.findall(vo_pattern, script)
-
-        # Combine in order (we need to preserve order from original script)
-        combined_pattern = r'\[(AVATAR|VO):\s*([^\]]+)\]'
-        all_matches = re.findall(combined_pattern, script)
-
-        spoken_text = []
-        for match_type, text in all_matches:
-            spoken_text.append(text.strip())
-
-        return "\n\n".join(spoken_text)
+        # One pass keeps avatar and voiceover lines in their original order.
+        lines = re.findall(r"\[(?:AVATAR|VO):\s*([^\]]+)\]", script)
+        return "\n\n".join(line.strip() for line in lines)
 
 
 def get_script_service(db: Session) -> ScriptService:

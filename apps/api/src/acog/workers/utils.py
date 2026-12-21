@@ -13,15 +13,15 @@ their own database session management.
 """
 
 import logging
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any, Generator
+from typing import Any
 from uuid import UUID
 
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.orm.attributes import flag_modified
 
 from acog.core.config import get_settings
 from acog.models import Asset, AssetType, Episode, EpisodeStatus, Job, JobStatus
@@ -34,11 +34,11 @@ logger = logging.getLogger(__name__)
 
 # Worker-specific engine and session factory
 # Separate from the FastAPI sessions to avoid sharing connections
-_worker_engine = None
-_WorkerSessionLocal = None
+_worker_engine: Engine | None = None
+_WorkerSessionLocal: sessionmaker[Session] | None = None
 
 
-def _get_worker_engine():
+def _get_worker_engine() -> Engine:
     """
     Get or create the worker-specific SQLAlchemy engine.
 
@@ -58,7 +58,7 @@ def _get_worker_engine():
     return _worker_engine
 
 
-def _get_worker_session_factory():
+def _get_worker_session_factory() -> sessionmaker[Session]:
     """Get or create the worker session factory."""
     global _WorkerSessionLocal
     if _WorkerSessionLocal is None:

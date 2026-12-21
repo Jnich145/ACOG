@@ -118,7 +118,7 @@ def test_parent_reserved_before_queue_and_duplicate_blocked(
         send = task.apply_async
 
         def observe(*, args, kwargs, task_id):
-            assert args == [str(created_episode.id)]
+            assert args == (str(created_episode.id),)
             assert kwargs == {"expected_mode": "live"}
             assert db.query(Job).filter_by(celery_task_id=task_id).one().status == JobStatus.QUEUED
 

@@ -5,9 +5,7 @@ Tests for episode CRUD endpoints.
 from typing import Any
 from uuid import uuid4
 
-import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.orm import Session
 
 
 class TestEpisodeEndpoints:

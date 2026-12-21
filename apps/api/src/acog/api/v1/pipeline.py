@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from celery import Task
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
@@ -50,7 +51,7 @@ router = APIRouter(dependencies=[Depends(restrict_fixture_pipeline)])
 
 
 # Map pipeline stages to their Celery task functions
-STAGE_TASKS = {
+STAGE_TASKS: dict[PipelineStage, "Task[..., dict[str, Any]]"] = {
     PipelineStage.PLANNING: run_planning_stage,
     PipelineStage.SCRIPTING: run_scripting_stage,
     PipelineStage.METADATA: run_metadata_stage,
@@ -359,7 +360,6 @@ async def get_pipeline_status(
     # Build stage status summary for ALL stages (for display)
     # but track progress only for implemented stages
     stage_summary = {}
-    implemented_stage_values = {s.value for s in PIPELINE_STAGE_ORDER}
 
     for stage in PipelineStage:
         stage_jobs = [j for j in jobs if j.stage == stage.value]
@@ -516,7 +516,7 @@ async def run_episode_stage_1(
     # Pass the selected mode explicitly to prevent accidental live execution.
     try:
         run_stage_1_pipeline.apply_async(
-            args=[str(episode_id)], kwargs={"expected_mode": mode}, task_id=task_id
+            args=(str(episode_id),), kwargs={"expected_mode": mode}, task_id=task_id
         )
     except Exception as error:
         logger.exception("Failed to dispatch Stage 1")

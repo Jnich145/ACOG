@@ -9,6 +9,7 @@ This module provides a base class for all external API integrations with:
 """
 
 import asyncio
+import contextlib
 import logging
 import random
 import time
@@ -210,7 +211,7 @@ class BaseHTTPClient(ABC):
         delay = min(self._base_delay * (2**attempt), self._max_delay)
         # Add jitter (10-30% of delay)
         jitter = delay * (0.1 + 0.2 * random.random())
-        return delay + jitter
+        return float(delay + jitter)
 
     async def _request(
         self,
@@ -327,10 +328,8 @@ class BaseHTTPClient(ABC):
                 # Handle client errors (no retry)
                 if response.status_code >= 400:
                     error_body = ""
-                    try:
+                    with contextlib.suppress(Exception):
                         error_body = response.text
-                    except Exception:
-                        pass
 
                     logger.error(
                         f"{self.service_name} API client error",
@@ -528,7 +527,7 @@ class SyncBaseHTTPClient(ABC):
         """
         delay = min(self._base_delay * (2**attempt), self._max_delay)
         jitter = delay * (0.1 + 0.2 * random.random())
-        return delay + jitter
+        return float(delay + jitter)
 
     def _request(
         self,
@@ -641,10 +640,8 @@ class SyncBaseHTTPClient(ABC):
 
                 if response.status_code >= 400:
                     error_body = ""
-                    try:
+                    with contextlib.suppress(Exception):
                         error_body = response.text
-                    except Exception:
-                        pass
 
                     logger.error(
                         f"{self.service_name} API client error",

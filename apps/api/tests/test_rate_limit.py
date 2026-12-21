@@ -2,7 +2,6 @@
 Tests for rate limiting functionality.
 """
 
-import pytest
 
 from acog.core.rate_limit import (
     InMemoryRateLimiter,
@@ -83,7 +82,7 @@ class TestRateLimiterReset:
 
     def test_reset_clears_global_instance(self) -> None:
         """reset_rate_limiter should clear the global instance."""
-        from acog.core.rate_limit import _rate_limiter, get_rate_limiter
+        from acog.core.rate_limit import get_rate_limiter
 
         # Get a limiter instance
         limiter1 = get_rate_limiter()
@@ -94,6 +93,5 @@ class TestRateLimiterReset:
         # Get again - should be a new instance
         limiter2 = get_rate_limiter()
 
-        # Can't easily compare instances but at least verify no error
-        assert limiter2 is not None
+        assert limiter2 is not limiter1
         reset_rate_limiter()  # Clean up

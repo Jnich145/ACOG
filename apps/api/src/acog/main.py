@@ -5,9 +5,10 @@ This module initializes the FastAPI application with all middleware,
 exception handlers, and routers.
 """
 
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import Any, AsyncGenerator
+from typing import Any
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, status
@@ -22,7 +23,7 @@ from acog.core.rate_limit import RateLimitMiddleware
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+async def lifespan(_app: FastAPI) -> AsyncGenerator[None, None]:
     """
     Application lifespan context manager.
 
@@ -91,7 +92,7 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(ACOGException)
     async def acog_exception_handler(
-        request: Request,
+        _request: Request,
         exc: ACOGException,
     ) -> JSONResponse:
         """Handle ACOG-specific exceptions."""
@@ -102,7 +103,7 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def general_exception_handler(
-        request: Request,
+        _request: Request,
         exc: Exception,
     ) -> JSONResponse:
         """Handle unexpected exceptions."""
