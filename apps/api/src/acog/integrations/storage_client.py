@@ -196,7 +196,7 @@ class StorageClient:
         """
         # Convert file-like to bytes if needed
         if hasattr(data, "read"):
-            data = data.read()  # type: ignore
+            data = data.read()
 
         # Ensure data is bytes
         if not isinstance(data, bytes):
@@ -677,13 +677,12 @@ class StorageClient:
                 if "Contents" not in page:
                     continue
 
-                objects = [{"Key": obj["Key"]} for obj in page["Contents"]]
-                if objects:
+                if page["Contents"]:
                     self._client.delete_objects(
                         Bucket=bucket,
-                        Delete={"Objects": objects},
+                        Delete={"Objects": [{"Key": obj["Key"]} for obj in page["Contents"]]},
                     )
-                    deleted_count += len(objects)
+                    deleted_count += len(page["Contents"])
 
             logger.info(
                 "Deleted episode assets",
@@ -730,10 +729,8 @@ class StorageClient:
             UploadResult with destination details
         """
         try:
-            copy_source = {"Bucket": source_bucket, "Key": source_key}
-
             response = self._client.copy_object(
-                CopySource=copy_source,
+                CopySource={"Bucket": source_bucket, "Key": source_key},
                 Bucket=dest_bucket,
                 Key=dest_key,
             )

@@ -19,7 +19,6 @@ from acog.core.exceptions import NotFoundError, PipelineError, ValidationError
 from acog.integrations.openai_client import OpenAIClient, TokenUsage, get_openai_client
 from acog.models.channel import Channel
 from acog.models.episode import Episode
-from acog.models.enums import EpisodeStatus
 from acog.models.job import Job
 
 logger = logging.getLogger(__name__)
@@ -408,6 +407,8 @@ Focus on:
         self,
         episode_id: UUID,
         job_id: UUID | None = None,
+        *,
+        refinement: str = "",
     ) -> MetadataResult:
         """
         Generate SEO metadata for an episode.
@@ -421,6 +422,7 @@ Focus on:
         Args:
             episode_id: The episode to generate metadata for
             job_id: Optional job ID for tracking
+            refinement: Optional editorial direction for regeneration
 
         Returns:
             MetadataResult with the generated metadata
@@ -472,6 +474,9 @@ Focus on:
                 episode=episode,
                 channel=channel,
             )
+
+            if refinement:
+                user_prompt += f"\n## Editorial preferences\n{refinement}"
 
             logger.info(
                 "Generating episode metadata",
@@ -616,7 +621,12 @@ Focus on:
             raise NotFoundError("Episode", str(episode_id))
 
         # Generate new metadata focused on titles
-        result = self.generate_metadata(episode_id)
+        preferences = []
+        if style_preferences:
+            preferences.append("Title styles: " + ", ".join(style_preferences))
+        if keyword_focus:
+            preferences.append("Emphasize: " + ", ".join(keyword_focus))
+        result = self.generate_metadata(episode_id, refinement="\n".join(preferences))
         return result.metadata.title_options
 
     def regenerate_thumbnail_prompts(
@@ -643,7 +653,8 @@ Focus on:
             raise NotFoundError("Episode", str(episode_id))
 
         # Generate new metadata
-        result = self.generate_metadata(episode_id)
+        direction = f"Thumbnail style: {style_direction}" if style_direction else ""
+        result = self.generate_metadata(episode_id, refinement=direction)
         return result.metadata.thumbnail_prompts
 
     def get_export_metadata(self, episode_id: UUID) -> dict[str, Any]:

@@ -4,12 +4,13 @@ Channel CRUD endpoints.
 Provides endpoints for creating, reading, updating, and deleting channels.
 """
 
+import contextlib
 import re
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -556,8 +557,8 @@ async def delete_channel(
         NotFoundError: If channel not found
         ConflictError: If channel has in-progress episodes and cascade=False
     """
-    from acog.models.episode import Episode
     from acog.models.enums import EpisodeStatus
+    from acog.models.episode import Episode
 
     channel = (
         db.query(Channel)
@@ -648,8 +649,8 @@ async def list_channel_episodes(
     Returns:
         Paginated list of episodes
     """
-    from acog.models.episode import Episode
     from acog.models.enums import EpisodeStatus
+    from acog.models.episode import Episode
     from acog.schemas.episode import EpisodeResponse
 
     # Verify channel exists
@@ -672,10 +673,8 @@ async def list_channel_episodes(
         statuses = [s.strip() for s in status_filter.split(",")]
         status_enums = []
         for s in statuses:
-            try:
+            with contextlib.suppress(ValueError):
                 status_enums.append(EpisodeStatus(s))
-            except ValueError:
-                pass
         if status_enums:
             query = query.filter(Episode.status.in_(status_enums))
 

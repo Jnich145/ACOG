@@ -30,8 +30,6 @@ os.environ["TEXT_MODE"] = "live"
 os.environ["OPENAI_API_KEY"] = "test-placeholder"
 os.environ["S3_ENDPOINT_URL"] = "http://127.0.0.1:1"
 
-from acog.core.database import Base, get_db
-from acog.main import app
 
 
 # Test database setup
@@ -49,6 +47,8 @@ def setup_database() -> Generator[None, None, None]:
 
     Drops all tables at the end of the session.
     """
+    from acog.core.database import Base
+
     # Import all models to register them with Base
     from acog.models import Asset, Channel, Episode, Job  # noqa: F401
 
@@ -80,6 +80,9 @@ def client(db: Session) -> Generator[TestClient, None, None]:
     """
     Provide a test client for API testing.
     """
+    from acog.core.database import get_db
+    from acog.main import app
+
     app.dependency_overrides[get_db] = lambda: db
     try:
         with TestClient(app) as test_client:
@@ -190,8 +193,8 @@ def created_episode(
     sample_episode_data: dict[str, Any],
 ) -> Any:
     """Create and return an episode in the database."""
-    from acog.models.episode import Episode
     from acog.models.enums import EpisodeStatus, IdeaSource
+    from acog.models.episode import Episode
 
     episode = Episode(
         channel_id=created_channel.id,

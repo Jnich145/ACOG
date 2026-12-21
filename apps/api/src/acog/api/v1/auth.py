@@ -145,7 +145,7 @@ async def refresh_token(request: TokenRefreshRequest) -> LoginResponse:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid refresh token",
             headers={"WWW-Authenticate": "Bearer"},
-        )
+        ) from None
 
 
 @router.post(

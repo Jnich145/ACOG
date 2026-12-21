@@ -18,6 +18,8 @@ Use Docker Compose, Node 24, npm and Python 3.11 or newer for the review helper.
 export COMPOSE_FILE=compose.demo.yml
 docker compose up -d --wait --build
 docker compose exec -T postgres createdb -U demo demo_test
+docker compose exec -T api ruff check src tests
+docker compose exec -T api mypy src
 docker compose exec -T api pytest
 python3 -B -m unittest discover -s .github/scripts
 
@@ -37,7 +39,7 @@ The browser suite creates synthetic records in the demo database. The Python sui
 
 ## Local results · 2026-12-21
 
-After a clean reset, the API suite passed 59 tests. The dashboard passed type checking, ESLint, production build, full npm audit and four Chromium scenarios. Eight review-helper tests and workflow syntax checks passed. The hosted model path was tested with stubs only.
+After a clean reset, the API suite passed 68 tests. The dashboard passed type checking, ESLint, production build, full npm audit and four Chromium scenarios. Eight review-helper tests and workflow syntax checks passed. The hosted model path was tested with stubs only.
 
 | Scenario | Planning jobs | Scripting jobs | Metadata jobs | Final files |
 | --- | ---: | ---: | ---: | ---: |
@@ -47,4 +49,6 @@ After a clean reset, the API suite passed 59 tests. The dashboard passed type ch
 
 The browser checked the original plan ID, downloaded and read the formatted narration, reloaded the saved episode and verified that a repeat request did not create new assets. Direct inspection of the worker volume found nonempty `plan.json`, `script.md` and `metadata.json` files for each episode. Job records reported zero provider tokens and cost. A delayed status test exercises the episode view after an initially empty job list. The mobile check uses a 375-pixel Chromium viewport.
 
-The API’s separate repository-wide static checks remain open. Against the same dependency set, `ruff check src tests` reported 89 findings on the original revision and 77 here. `mypy src` dropped from 79 errors to 77. These checks are tracked separately from the passing runtime suite. No external generation, publishing, deployment or hosted model billing was tested.
+The checks run inside the development image with the committed Poetry lockfile. Compared with `b1c1377`, Ruff went from 77 findings to zero in source and tests. Strict mypy went from 77 errors to zero across 50 source files. The CI job runs both checks before pytest. The tests use mocks for external provider responses. They do not exercise live generation, publishing or billing.
+
+The episode detail endpoint returns the asset count by default. Pass `?include_assets=true` to include active asset records with storage metadata. List responses omit those records. The regeneration helpers now use optional title and thumbnail preferences when supplied.

@@ -16,27 +16,12 @@ All clients follow consistent patterns:
 """
 
 # OpenAI client
-from acog.integrations.openai_client import (
-    CompletionResult,
-    JsonCompletionResult,
-    OpenAIClient,
-    TokenUsage,
-    get_openai_client,
-)
-
 # Base client classes and utilities
 from acog.integrations.base_client import (
     BaseHTTPClient,
     MediaResult,
     SyncBaseHTTPClient,
     UsageMetrics,
-)
-
-# Storage client
-from acog.integrations.storage_client import (
-    StorageClient,
-    UploadResult,
-    get_storage_client,
 )
 
 # ElevenLabs voice synthesis
@@ -54,10 +39,19 @@ from acog.integrations.heygen_client import (
     HeyGenClient,
     HeyGenVoice,
     VideoGenerationJob,
-    VideoResult as HeyGenVideoResult,
     VideoSettings,
     VideoStatus,
     get_heygen_client,
+)
+from acog.integrations.heygen_client import (
+    VideoResult as HeyGenVideoResult,
+)
+from acog.integrations.openai_client import (
+    CompletionResult,
+    JsonCompletionResult,
+    OpenAIClient,
+    TokenUsage,
+    get_openai_client,
 )
 
 # Runway video generation
@@ -68,8 +62,17 @@ from acog.integrations.runway_client import (
     GenerationStatus,
     RunwayClient,
     RunwayModel,
-    VideoResult as RunwayVideoResult,
     get_runway_client,
+)
+from acog.integrations.runway_client import (
+    VideoResult as RunwayVideoResult,
+)
+
+# Storage client
+from acog.integrations.storage_client import (
+    StorageClient,
+    UploadResult,
+    get_storage_client,
 )
 
 __all__ = [

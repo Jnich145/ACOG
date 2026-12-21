@@ -8,7 +8,6 @@ incorporating channel persona and style guide context.
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -19,8 +18,8 @@ from acog.core.config import Settings, get_settings
 from acog.core.exceptions import NotFoundError, PipelineError, ValidationError
 from acog.integrations.openai_client import OpenAIClient, TokenUsage, get_openai_client
 from acog.models.channel import Channel
+from acog.models.enums import EpisodeStatus
 from acog.models.episode import Episode
-from acog.models.enums import EpisodeStatus, JobStatus
 from acog.models.job import Job
 
 logger = logging.getLogger(__name__)
@@ -556,6 +555,8 @@ Make the plan specific and actionable - script writers should be able to follow 
 
         # Get original topic from idea
         topic = episode.idea.get("topic") or episode.title
+        if not isinstance(topic, str) or not topic.strip():
+            raise ValidationError(message="An episode topic or title is required", field="topic")
 
         additional_context = ""
         if episode.plan:

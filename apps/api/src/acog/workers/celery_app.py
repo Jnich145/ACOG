@@ -10,7 +10,6 @@ This module configures the Celery app with:
 """
 
 import logging
-from typing import Any
 
 from celery import Celery
 
@@ -77,7 +76,7 @@ celery_app.conf.update(
 # =============================================================================
 
 # Default retry settings for all tasks
-DEFAULT_RETRY_POLICY: dict[str, Any] = {
+DEFAULT_RETRY_POLICY: dict[str, int] = {
     "max_retries": 3,
     "interval_start": 10,  # Initial retry delay (seconds)
     "interval_step": 30,   # Increase retry delay each attempt
@@ -85,7 +84,7 @@ DEFAULT_RETRY_POLICY: dict[str, Any] = {
 }
 
 # Stage-specific retry policies
-RETRY_POLICIES: dict[str, dict[str, Any]] = {
+RETRY_POLICIES: dict[str, dict[str, int]] = {
     "planning": {
         "max_retries": 3,
         "interval_start": 10,
@@ -215,7 +214,7 @@ celery_app.conf.beat_schedule = {
 # =============================================================================
 
 
-def get_retry_policy(stage: str) -> dict[str, Any]:
+def get_retry_policy(stage: str) -> dict[str, int]:
     """
     Get retry policy for a specific pipeline stage.
 

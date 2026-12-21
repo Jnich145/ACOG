@@ -11,7 +11,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from acog.models.asset import Asset
 from acog.models.enums import EpisodeStatus, IdeaSource, Priority
+from acog.schemas.asset import AssetResponse
 from acog.schemas.common import ApiResponse, PaginationMeta
 
 
@@ -296,7 +298,7 @@ class EpisodeResponse(BaseModel):
 
     # Asset summary
     asset_count: int = Field(default=0, description="Number of assets")
-    assets: list[Any] = Field(default_factory=list, description="Associated assets")
+    assets: list[AssetResponse] = Field(default_factory=list, description="Associated assets")
 
     # Publishing
     published_url: str | None = Field(description="Published video URL")
@@ -313,7 +315,7 @@ class EpisodeResponse(BaseModel):
         episode: Any,
         include_plan: bool = True,
         include_script: bool = True,
-        include_assets: bool = True,
+        include_assets: bool = False,
     ) -> "EpisodeResponse":
         """
         Create response from episode model with optional field inclusion.
@@ -377,7 +379,10 @@ class EpisodeResponse(BaseModel):
             metadata=episode.episode_meta,
             pipeline_state=pipeline_state,
             asset_count=episode.asset_count if hasattr(episode, "asset_count") else 0,
-            assets=[],  # Would populate if include_assets
+            assets=[
+                AssetResponse.from_model(asset)
+                for asset in episode.assets.filter(Asset.deleted_at.is_(None)).order_by(Asset.id)
+            ] if include_assets else [],
             published_url=episode.published_url,
             published_at=episode.published_at,
             created_at=episode.created_at,

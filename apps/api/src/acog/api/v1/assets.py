@@ -5,7 +5,6 @@ Provides endpoints for retrieving and managing episode assets.
 """
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status

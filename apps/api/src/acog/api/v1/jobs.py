@@ -4,8 +4,6 @@ Job endpoints.
 Provides endpoints for monitoring and managing pipeline jobs.
 """
 
-from datetime import UTC, datetime
-from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
@@ -14,9 +12,9 @@ from sqlalchemy.orm import Session
 from acog.core.database import get_db
 from acog.core.dependencies import Pagination
 from acog.core.exceptions import NotFoundError, ValidationError
+from acog.models.enums import JobStatus
 from acog.models.episode import Episode
 from acog.models.job import Job
-from acog.models.enums import JobStatus
 from acog.schemas.common import ApiResponse, PaginationMeta
 from acog.schemas.job import JobListResponse, JobResponse
 
