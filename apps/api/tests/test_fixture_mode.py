@@ -170,6 +170,8 @@ def test_asset_updates_preserve_pipeline_fields(
     response = client.put(url, json={"metadata": {"label": "draft"}})
     assert response.status_code == 200
     assert response.json()["data"]["metadata"] == {"checksum": "saved", "label": "draft"}
+    cleared = client.put(url, json={"metadata": {"label": None}})
+    assert cleared.json()["data"]["metadata"] == {"checksum": "saved"}
     assert client.get(url + "/fixture").status_code == 404
     assert client.get(url + "/download").status_code == 409
 
@@ -188,3 +190,32 @@ def test_stage_one_parent_visible_before_child_jobs(
     db.commit()
     status = client.get(f"/api/v1/pipeline/episodes/{created_episode.id}/status")
     assert status.json()["data"]["active_jobs"][0]["stage"] == "stage_1_pipeline"
+
+
+def test_download_is_limited_to_local_fixture_files(
+    tmp_path, client: TestClient, db: Session, created_episode: Episode
+):
+    from acog.models import Asset, AssetType
+
+    asset = Asset(
+        episode_id=created_episode.id,
+        type=AssetType.SCRIPT,
+        provider="fixture",
+        uri="fixture://script",
+    )
+    db.add(asset)
+    db.commit()
+    folder = tmp_path / str(created_episode.id)
+    folder.mkdir()
+    (folder / "script.md").write_bytes(b"Fixture narration")
+    url = f"/api/v1/assets/{asset.id}"
+    with patch(
+        "acog.api.v1.assets.get_settings", return_value=fixture_settings(fixture_dir=tmp_path)
+    ):
+        response = client.get(url + "/fixture")
+        assert response.status_code == 200
+        assert response.content == b"Fixture narration"
+        asset.provider = "live"
+        db.commit()
+        assert client.get(url + "/fixture").status_code == 404
+        assert client.get(url + "/download").status_code == 409

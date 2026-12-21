@@ -44,7 +44,7 @@ async function fetcher<T>(
   const res = await fetch(`${API_BASE}${url}`, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      ...(options?.body ? { "Content-Type": "application/json" } : {}),
       ...options?.headers,
     },
   });
@@ -55,7 +55,7 @@ async function fetcher<T>(
 
     try {
       const errorData = await res.json();
-      errorMessage = errorData.detail || errorData.message || errorMessage;
+      errorMessage = errorData.detail || errorData.error?.message || errorData.message || errorMessage;
       details = errorData;
     } catch {
       // Failed to parse error response

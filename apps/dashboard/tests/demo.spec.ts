@@ -156,3 +156,60 @@ test("mobile layout fits and a live API cannot start the demo", async ({
     page.getByRole("button", { name: "Run all three stages" }),
   ).toHaveCount(0);
 });
+
+test("the episode view polls past an initially empty dispatch response", async ({
+  page,
+  request,
+}) => {
+  expect(await (await request.get(base + "/health/mode")).json()).toEqual({
+    text_mode: "fixture",
+    media_mode: "fake",
+  });
+  const channel = (
+    await (
+      await request.post(base + "/channels", {
+        data: {
+          name: "Delayed dispatch " + crypto.randomUUID().slice(0, 8),
+          persona: {
+            name: "Alex",
+            background: "Local transit writer",
+            voice: "Casual",
+          },
+        },
+      })
+    ).json()
+  ).data;
+  const episode = (
+    await (
+      await request.post(base + "/episodes?channel_id=" + channel.id, {
+        data: {
+          title: "Delayed dispatch",
+          idea_brief: "A two-stop bus example",
+        },
+      })
+    ).json()
+  ).data;
+  const path = base + "/pipeline/episodes/" + episode.id;
+  let sent = false;
+  let polls = 0;
+  await page.route(path + "/run-stage-1*", async (route) => {
+    if (route.request().method() === "POST") {
+      expect(route.request().url()).toContain("fixture_only=true");
+      sent = true;
+    }
+    await route.continue();
+  });
+  await page.route(path + "/status", async (route) => {
+    const result = await route.fetch();
+    const json = await result.json();
+    if (sent && ++polls === 1) json.data.active_jobs = [];
+    await route.fulfill({ response: result, json });
+  });
+  await page.goto("/episodes/" + episode.id);
+  await expect(page.getByText("Fixture mode · Stage 1 demo")).toBeVisible();
+  await page.getByRole("button", { name: "Run Stage 1", exact: true }).click();
+  await expect.poll(() => polls).toBeGreaterThanOrEqual(2);
+  await expect(
+    page.getByRole("button", { name: "Script", exact: true }),
+  ).toBeVisible();
+});

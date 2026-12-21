@@ -257,7 +257,7 @@ def download_fixture(asset_id: UUID, db: Session = Depends(get_db)) -> FileRespo
     response_model=ApiResponse[AssetResponse],
     status_code=status.HTTP_200_OK,
     summary="Update Asset",
-    description="Update asset metadata.",
+    description="Merge supplied metadata fields. Send null for individual keys to remove them.",
 )
 async def update_asset(
     asset_id: UUID,
@@ -291,7 +291,13 @@ async def update_asset(
     if asset_data.name is not None:
         asset.name = asset_data.name
     if asset_data.metadata is not None:
-        asset.asset_meta = {**(asset.asset_meta or {}), **asset_data.metadata}
+        fields = dict(asset.asset_meta or {})
+        for key, value in asset_data.metadata.items():
+            if value is None:
+                fields.pop(key, None)
+            else:
+                fields[key] = value
+        asset.asset_meta = fields
     if asset_data.is_primary is not None:
         # If setting as primary, unset other primaries of same type
         if asset_data.is_primary:

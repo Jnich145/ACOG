@@ -85,7 +85,7 @@ export default function EpisodeDetailPage() {
     if (isRunning === false) {
       void Promise.all([mutateEpisode(), mutateAssets(), mutateJobs()]);
     }
-  }, [isRunning, mutateEpisode, mutateAssets, mutateJobs]);
+  }, [isRunning, pipelineStatus?.episode_status, mutateEpisode, mutateAssets, mutateJobs]);
 
   // Handlers
   const handleViewAsset = (asset: Asset) => {

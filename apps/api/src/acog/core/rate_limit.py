@@ -215,7 +215,8 @@ def get_rate_limiter() -> RateLimiterBackend:
             # Use in-memory for development (faster, no Redis required)
             _rate_limiter = InMemoryRateLimiter(
                 window_seconds=60,
-                max_requests=100,  # More lenient in development
+                # The isolated demo shares one loopback client across the UI and test runner.
+                max_requests=300 if settings.text_mode == "fixture" else 100,
             )
             logger.info("Using in-memory rate limiter (development mode)")
         else:
