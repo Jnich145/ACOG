@@ -48,6 +48,7 @@ export default function EpisodeDetailPage() {
     isError: isPipelineError,
     error: pipelineError,
     isRunning,
+    watchDispatch,
     mutate: mutatePipeline,
   } = usePipelineStatus(episodeId);
 
@@ -104,6 +105,7 @@ export default function EpisodeDetailPage() {
     try {
       if (fixture) await api.runFixture(episodeId);
       else await api.runStage1(episodeId);
+      watchDispatch();
 
 
       // Refresh data
@@ -125,6 +127,7 @@ export default function EpisodeDetailPage() {
 
     try {
       await api.runFullPipeline(episodeId);
+      watchDispatch();
 
 
       // Refresh data
@@ -288,6 +291,7 @@ export default function EpisodeDetailPage() {
         isError={isJobsError}
         episodeId={episodeId}
         onRetryStarted={() => {
+          watchDispatch();
           // Refresh all data
           Promise.all([mutateEpisode(), mutatePipeline(), mutateAssets(), mutateJobs()]);
         }}

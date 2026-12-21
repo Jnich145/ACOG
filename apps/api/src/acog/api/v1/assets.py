@@ -8,7 +8,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from acog.core.config import get_settings
@@ -186,7 +187,10 @@ async def get_asset_download_url(
     settings = get_settings()
     download_url = asset.uri  # Default to URI
 
-    if settings.text_mode != "fixture" and asset.storage_bucket and asset.storage_key:
+    if settings.text_mode == "fixture" or asset.provider == "fixture":
+        raise HTTPException(status_code=409, detail="Fixture files use the local artifact endpoint")
+
+    if asset.storage_bucket and asset.storage_key:
         try:
             import boto3
             from botocore.config import Config
@@ -225,6 +229,27 @@ async def get_asset_download_url(
         mime_type=asset.mime_type,
         size_bytes=asset.file_size_bytes,
     )
+
+
+@router.get("/{asset_id}/fixture", response_class=FileResponse)
+def download_fixture(asset_id: UUID, db: Session = Depends(get_db)) -> FileResponse:
+    """Read only the three well-known files created by a local fixture worker."""
+    settings = get_settings()
+    if settings.text_mode != "fixture":
+        raise HTTPException(status_code=404, detail="Fixture mode required")
+    asset = db.query(Asset).filter(
+        Asset.id == asset_id, Asset.provider == "fixture", Asset.deleted_at.is_(None),
+    ).first()
+    filenames = {AssetType.PLAN: "plan.json", AssetType.SCRIPT: "script.md",
+                 AssetType.METADATA: "metadata.json"}
+    if not asset or asset.type not in filenames:
+        raise NotFoundError(resource_type="Asset", resource_id=str(asset_id))
+    root = settings.fixture_dir.resolve()
+    name = filenames[asset.type]
+    path = (root / str(asset.episode_id) / name).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Local artifact unavailable")
+    return FileResponse(path, filename=name, media_type="application/octet-stream")
 
 
 @router.put(
@@ -266,7 +291,7 @@ async def update_asset(
     if asset_data.name is not None:
         asset.name = asset_data.name
     if asset_data.metadata is not None:
-        asset.asset_meta = asset_data.metadata
+        asset.asset_meta = {**(asset.asset_meta or {}), **asset_data.metadata}
     if asset_data.is_primary is not None:
         # If setting as primary, unset other primaries of same type
         if asset_data.is_primary:

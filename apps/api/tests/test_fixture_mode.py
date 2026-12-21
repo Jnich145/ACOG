@@ -136,3 +136,55 @@ def test_dispatch_failure_allows_retry(client: TestClient, created_episode: Epis
     assert db.query(Job).filter_by(episode_id=created_episode.id).one().status == JobStatus.FAILED
     with patch("acog.api.v1.pipeline.run_stage_1_pipeline"):
         assert client.post(path).status_code == 202
+
+
+@pytest.mark.parametrize(
+    "metadata", [{}, {"version": "legacy", "generated_at": "unknown"}, ["old format"]]
+)
+def test_legacy_script_metadata_keeps_narration(
+    client: TestClient, db: Session, created_episode: Episode, metadata
+):
+    created_episode.script = "Archived narration"
+    created_episode.script_metadata = metadata
+    db.commit()
+    response = client.get(f"/api/v1/episodes/{created_episode.id}")
+    assert response.status_code == 200
+    assert response.json()["data"]["script"]["full_text"] == "Archived narration"
+
+
+def test_asset_updates_preserve_pipeline_fields(
+    client: TestClient, db: Session, created_episode: Episode
+):
+    from acog.models import Asset, AssetType
+
+    asset = Asset(
+        episode_id=created_episode.id,
+        type=AssetType.SCRIPT,
+        provider="fixture",
+        uri="fixture://sample",
+        asset_meta={"checksum": "saved"},
+    )
+    db.add(asset)
+    db.commit()
+    url = f"/api/v1/assets/{asset.id}"
+    response = client.put(url, json={"metadata": {"label": "draft"}})
+    assert response.status_code == 200
+    assert response.json()["data"]["metadata"] == {"checksum": "saved", "label": "draft"}
+    assert client.get(url + "/fixture").status_code == 404
+    assert client.get(url + "/download").status_code == 409
+
+
+def test_stage_one_parent_visible_before_child_jobs(
+    client: TestClient, db: Session, created_episode: Episode
+):
+    db.add(
+        Job(
+            episode_id=created_episode.id,
+            stage="stage_1_pipeline",
+            status=JobStatus.QUEUED,
+            input_params={},
+        )
+    )
+    db.commit()
+    status = client.get(f"/api/v1/pipeline/episodes/{created_episode.id}/status")
+    assert status.json()["data"]["active_jobs"][0]["stage"] == "stage_1_pipeline"

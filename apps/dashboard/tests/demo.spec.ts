@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import type { Asset, Job } from "../lib/types";
 
@@ -111,6 +112,13 @@ for (const interrupted of [false, true]) {
           path: info.outputPath("recovered.png"),
           fullPage: true,
         });
+      const saved = page.waitForEvent("download");
+      await page.getByRole("link", { name: /script\.md/ }).click();
+      const download = await saved;
+      expect(download.suggestedFilename()).toBe("script.md");
+      expect(await readFile(await download.path(), "utf8")).toContain(
+        "The following bus picks up fewer people",
+      );
       await page.getByRole("link", { name: /Inspect 3 artifacts/ }).click();
       await expect(
         page.getByRole("button", { name: "Script", exact: true }),

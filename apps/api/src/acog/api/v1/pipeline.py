@@ -411,8 +411,8 @@ async def get_pipeline_status(
                 }
                 for j in jobs
                 if j.status in [JobStatus.QUEUED, JobStatus.RUNNING]
-                # Exclude orchestrator pseudo-stages (full_pipeline, stage_1)
-                and j.stage in [s.value for s in PipelineStage]
+                # Stage 1 tracks its parent through every stage boundary.
+                and (j.stage == "stage_1_pipeline" or j.stage in [s.value for s in PipelineStage])
             ],
         }
     )

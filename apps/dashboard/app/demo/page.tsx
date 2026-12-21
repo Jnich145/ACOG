@@ -168,7 +168,7 @@ export default function Demo() {
                       <span className="mr-2 font-mono text-sm text-slate-500">
                         0{i + 1}
                       </span>
-                      {stage}
+                      {stage[0].toUpperCase() + stage.slice(1)}
                     </h3>
                     <span
                       className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${state === "completed" ? "bg-teal-50 text-teal-800" : state === "failed" ? "bg-rose-50 text-rose-800" : "bg-slate-100 text-slate-600"}`}
@@ -177,13 +177,21 @@ export default function Demo() {
                     </span>
                   </div>
                   <p className="mt-3 text-sm text-slate-600">
-                    {file
-                      ? `${file.type}.${i === 1 ? "md" : "json"} · ${file.size_bytes} bytes`
-                      : [
-                          "Outline and hooks",
-                          "Narration and cues",
-                          "Titles and chapters",
-                        ][i]}
+                    {file ? (
+                      <a
+                        className="font-medium text-teal-800 underline underline-offset-4"
+                        href={api.fixtureFile(file.id)}
+                      >
+                        {file.type}.{i === 1 ? "md" : "json"} ·{" "}
+                        {file.size_bytes} bytes ↓
+                      </a>
+                    ) : (
+                      [
+                        "Outline and hooks",
+                        "Narration and cues",
+                        "Titles and chapters",
+                      ][i]
+                    )}
                   </p>
                 </li>
               );

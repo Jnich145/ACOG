@@ -48,6 +48,16 @@ class ReviewChecks(unittest.TestCase):
         with self.assertRaises(ValueError):
             review.revisions("12", "a" * 40)
 
+    def test_container_build_files_are_reviewed(self):
+        body, skipped = review.select(
+            [
+                {"filename": "apps/api/Dockerfile", "patch": "+FROM python"},
+                {"filename": "apps/ui/Dockerfile.demo", "patch": "+FROM node"},
+            ]
+        )
+        self.assertFalse(skipped)
+        self.assertIn("+FROM node", body)
+
     def test_limits(self):
         paths = [
             "prototype/foo.ts",
@@ -69,6 +79,7 @@ class ReviewChecks(unittest.TestCase):
         self.assertEqual(len(skipped), 8)
         self.assertEqual(skipped["y.ts"], "patch budget")
         self.assertIn("src/good.ts", body)
+        self.assertIn("y.ts", body)
         self.assertNotIn("credentials", body)
         with self.assertRaises(ValueError):
             review.select(files[:2])

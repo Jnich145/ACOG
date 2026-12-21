@@ -20,7 +20,7 @@ SYSTEM = (
 LIMIT = 100_000
 SHA = re.compile("[0-9a-f]{40}")
 SOURCE = re.compile(
-    r"\.(py|sh|js|jsx|mjs|cjs|ts|tsx|css|html|yml|yaml|toml|md|sql|json)$"
+    r"(^|/)Dockerfile(\.[a-zA-Z0-9_-]+)?$|\.(py|sh|js|jsx|mjs|cjs|ts|tsx|css|html|yml|yaml|toml|md|sql|json)$"
 )
 EXCLUDE = re.compile(
     r"(^|/)(prototype/|\.env|.*(secret|credential|private[-_]?key)|.*lock\.json|"
@@ -48,7 +48,16 @@ def select(files):
     if not chunks:
         raise ValueError("No eligible text changes. Review the files manually.")
     return json.dumps(
-        {"skipped": len(skipped), "files": chunks}, ensure_ascii=False
+        {
+            "skipped": len(skipped),
+            "incomplete": {
+                name: reason
+                for name, reason in skipped.items()
+                if reason != "file filter"
+            },
+            "files": chunks,
+        },
+        ensure_ascii=False,
     ), skipped
 
 
