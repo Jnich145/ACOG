@@ -1,72 +1,40 @@
 # ACOG
 
-**Automated Content Orchestration & Generation** is an experimental stack by [Justin Nichols](https://github.com/Jnich145) for coordinating channels, episode plans, scripts, metadata, and generated media assets.
+**Automated Content Orchestration & Generation** · [Justin Nichols](https://github.com/Jnich145)
 
-It combines a FastAPI backend, Celery workers, and a Next.js dashboard. This is development code, not a claim of an operating publishing service or production-ready media pipeline.
+What happens when a worker fails halfway through producing an episode? ACOG saves each stage separately. In this demo, a failed narration job can resume from its saved plan. The dashboard keeps both scripting attempts visible and shows the three finished files.
 
-## Repository map
+[Watch the recovery tour](docs/images/recovery-tour.mp4) · [View the interruption](docs/images/interrupted.png) · [Validation and architecture](docs/demo.md) · [Continuous integration](https://github.com/Jnich145/ACOG/actions/workflows/checks.yml)
 
-| Component | Responsibility |
-| --- | --- |
-| [API](apps/api/README.md) | Channels, episodes, jobs, assets, and pipeline endpoints |
-| [Dashboard](apps/dashboard/README.md) | Channel/episode views and pipeline controls |
-| [Worker tasks](apps/api/src/acog/workers/tasks/pipeline.py) | Planning, scripting, metadata, and media stages |
-| [Provider clients](apps/api/src/acog/integrations) | OpenAI, ElevenLabs, HeyGen, Runway, and object storage adapters |
-| [Development services](docker-compose.yml) | PostgreSQL, Redis, and MinIO |
+![The transit episode after recovery, showing a single plan, two scripting attempts and one metadata job](docs/images/recovered.png)
 
-The code supports placeholder media with `MEDIA_MODE=fake`, the default in [settings](apps/api/src/acog/core/config.py). That setting applies to media stages; it does not make text planning, scripting, and metadata generation offline or free of provider calls.
+## Run the example
 
-## Local development starting point
+With Docker and Docker Compose v2 or newer, start from a checkout of this revision. Image builds download dependencies. No account, API key or local environment file is needed for the demo.
 
-The API declares Python `>=3.12,<3.14` and uses Poetry. The dashboard uses npm with a committed package lock. Install the required tools before following the component guides.
-
-```bash
-git clone https://github.com/Jnich145/ACOG.git
-cd ACOG
-cp apps/api/.env.example apps/api/.env
-cp apps/dashboard/.env.example apps/dashboard/.env.local
+```sh
+docker compose -f compose.demo.yml up -d --build --wait
 ```
 
-Edit the local environment files with your own development settings. The example provider keys are placeholders. Set a unique `SECRET_KEY`, review the database/storage settings, and choose the intended media mode.
+Open [the Stage 1 demo](http://127.0.0.1:3137/demo). The API is available on [port 8137](http://127.0.0.1:8137/docs). Both ports bind to loopback.
 
-The Compose file starts infrastructure only; it does not launch the API, worker, or dashboard:
+1. Choose **Run all three stages** to create a fictional transit channel and episode.
+2. Choose **Simulate a scripting failure** to start a second episode. The plan finishes before scripting stops.
+3. Select **Resume from Scripting**. Check that planning appears only once in the history.
+4. Download the generated files from the stage cards or open **Inspect 3 artifacts** to read the plan, script and metadata. Reload to verify persistence.
 
-```bash
-docker compose up -d postgres redis minio minio-init
-```
+Stop with `docker compose -f compose.demo.yml down`. For a clean reset, add `--volumes` to that command. This deletes the demo database, broker data and generated files. Each new run creates a separate synthetic episode.
 
-Its ports are published with development credentials, and the initialization service makes the asset bucket anonymously downloadable. Use a disposable local environment with synthetic data; this file is not a production deployment configuration.
+## How it works
 
-In separate terminals, from the repository root:
+The [Next.js dashboard](apps/dashboard) calls [FastAPI](apps/api/src/acog/api/v1/pipeline.py). The API reserves a job in PostgreSQL and queues it through Redis. A [Celery worker](apps/api/src/acog/workers/tasks/orchestrator.py) executes the planning, scripting, and metadata services. It checks the saved stage state on retry. PostgreSQL holds the results and job history. A named volume holds the generated files.
 
-```bash
-# API
-cd apps/api
-poetry install
-poetry run alembic upgrade head
-poetry run uvicorn acog.main:app --reload
-```
+The demo uses [fixed structured responses](apps/api/src/acog/integrations/fixtures.py) validated against the application schemas. It exercises orchestration, persistence and recovery. It cannot evaluate model quality, live media generation or publishing. The dashboard’s **Ready for review** state means the three text stages have finished.
 
-```bash
-# Worker
-cd apps/api
-poetry run celery -A acog.workers.celery_app:celery_app worker --loglevel=info
-```
+## Development
 
-```bash
-# Dashboard
-cd apps/dashboard
-npm ci
-npm run dev
-```
+- [Reproduce the checks and inspect the data](docs/demo.md)
+- [Request a read-only code review](docs/review.md)
+- [API development](apps/api/README.md) and [Dashboard development](apps/dashboard/README.md)
 
-The configured defaults are API `http://localhost:8000` and dashboard `http://localhost:3000`. These commands match repository entry points; the complete stack and live provider integrations were not run during this documentation refresh.
-
-## Validation and current limits
-
-The API contains pytest coverage and lint/type-check configuration; the dashboard exposes lint and type-check scripts. See the component guides for commands. A result should identify the command, revision, and configured dependencies rather than infer passing tests from their presence.
-
-- Live provider compatibility, generated media quality, and end-to-end publishing require separate verification.
-- Fake media is a workflow-development aid, not completed production content.
-- Deployment hardening and authenticated storage need work before handling real customer data.
-- Existing component documentation and licensing statements remain in place. This overview does not assign new rights or company ownership.
+The original [development stack](docker-compose.yml) has different defaults. It starts infrastructure, publishes development ports and configures anonymous asset downloads. Use synthetic data only. Live text mode requires credentials and can incur charges even with `MEDIA_MODE=fake`. The fixture stack uses its own project, network, database and artifact storage.

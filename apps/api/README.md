@@ -2,6 +2,8 @@
 
 Backend API for the Automated Content Orchestration & Generation Engine.
 
+For the isolated demo, follow [Stage 1 verification](../../docs/demo.md). The commands below cover the separate development setup. Use Poetry 2.3.2 with the checked-in lockfile.
+
 ## Overview
 
 ACOG API is a FastAPI-based backend that provides:
