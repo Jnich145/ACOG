@@ -60,6 +60,11 @@ def test_assets_are_explicit_and_exclude_deleted(
     assert assets == [
         {"id": str(active.id), "type": AssetType.SCRIPT.value, "filename": "script.md"}
     ]
+    for stored, expected in ((r"folder\script.md", "script.md"), (None, None)):
+        active.name = stored
+        db.commit()
+        visible = client.get(path + "?include_assets=true").json()["data"]["assets"]
+        assert visible[0]["filename"] == expected
 
 
 def test_malformed_legacy_state_cannot_complete_stage(created_episode: Episode) -> None:
@@ -161,6 +166,9 @@ def test_invalid_configuration_stops_media_job(
     avatar.assert_not_called()
     assert not result["success"]
     job = db.query(Job).filter_by(episode_id=created_episode.id, stage=stage).one()
+    field = "voice_id" if stage == "audio" else "avatar_id"
+    assert field in result["error"]
+    assert field in job.error_message
     assert job.status == JobStatus.FAILED
     assert created_episode.status == EpisodeStatus.FAILED
     assert created_episode.get_stage_status(stage) == "failed"
