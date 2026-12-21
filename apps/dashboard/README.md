@@ -1,20 +1,22 @@
 # ACOG Dashboard
 
-Frontend dashboard for the Automated Content Orchestration & Generation (ACOG) system. Built with Next.js 14, TypeScript, and TailwindCSS.
+Frontend dashboard for the Automated Content Orchestration & Generation (ACOG) system. Built with Next.js 16, TypeScript, and TailwindCSS.
+
+For the provider-free recovery walkthrough, start with the [Stage 1 demo](../../README.md).
 
 ## Quick Start
 
 ### Prerequisites
 
-- Node.js 18+
-- npm or yarn
+- Node.js 24
+- npm
 - ACOG Backend running at http://localhost:8000
 
 ### Installation
 
 ```bash
 cd apps/dashboard
-npm install
+npm ci --ignore-scripts
 ```
 
 ### Development
@@ -110,7 +112,7 @@ The dashboard connects to the FastAPI backend via the API client in `lib/api.ts`
 
 ## Tech Stack
 
-- **Next.js 14** - App Router with Server/Client Components
+- **Next.js 16** - App Router with Server/Client Components
 - **TypeScript** - Strict mode enabled
 - **TailwindCSS** - Utility-first styling
 - **SWR** - Data fetching with caching and revalidation

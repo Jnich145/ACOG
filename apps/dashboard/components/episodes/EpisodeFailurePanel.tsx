@@ -13,6 +13,7 @@ interface EpisodeFailurePanelProps {
   isLoading: boolean;
   isError: boolean;
   episodeId: string;
+  fixture?: boolean;
   onRetryStarted?: () => void;
 }
 
@@ -61,6 +62,7 @@ export function EpisodeFailurePanel({
   isLoading,
   isError,
   episodeId,
+  fixture = false,
   onRetryStarted,
 }: EpisodeFailurePanelProps) {
   const [isRetrying, setIsRetrying] = useState(false);
@@ -88,7 +90,8 @@ export function EpisodeFailurePanel({
     setRetryError(null);
 
     try {
-      await api.retryStage(episodeId, failedJob.stage);
+      if (fixture) await api.runFixture(episodeId);
+      else await api.retryStage(episodeId, failedJob.stage);
       // Notify parent to start polling
       onRetryStarted?.();
     } catch (err) {
@@ -136,7 +139,7 @@ export function EpisodeFailurePanel({
             Resume from {snakeToTitle(failedJob.stage)}
           </Button>
           <span className="text-xs text-red-500">
-            Will re-run this stage and continue through remaining stages
+            {fixture ? "Reuse completed stages and finish Stage 1." : "Run this stage and continue through the remaining stages."}
           </span>
         </div>
       </div>

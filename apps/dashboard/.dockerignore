@@ -1,0 +1,9 @@
+*
+!app
+!components
+!hooks
+!lib
+!public
+!package*.json
+!*.config.*
+!tsconfig.json

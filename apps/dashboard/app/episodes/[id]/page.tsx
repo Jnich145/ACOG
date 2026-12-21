@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import useSWR from "swr";
 import { useParams } from "next/navigation";
 import { Header } from "@/components/layout/Header";
 import { Button } from "@/components/ui/Button";
@@ -38,8 +39,8 @@ export default function EpisodeDetailPage() {
 
   const { episode, isLoading: isLoadingEpisode, isError: isEpisodeError, error: episodeError, mutate: mutateEpisode } = useEpisode(episodeId);
 
-  // Determine if we should poll for pipeline status
-  const [shouldPoll, setShouldPoll] = useState(false);
+  const { data: mode } = useSWR("runtime-mode", api.mode);
+  const fixture = mode?.text_mode === "fixture";
 
   const {
     status: pipelineStatus,
@@ -47,8 +48,9 @@ export default function EpisodeDetailPage() {
     isError: isPipelineError,
     error: pipelineError,
     isRunning,
+    watchDispatch,
     mutate: mutatePipeline,
-  } = usePipelineStatus(episodeId, shouldPoll);
+  } = usePipelineStatus(episodeId);
 
   const {
     assets,
@@ -59,7 +61,7 @@ export default function EpisodeDetailPage() {
   } = useAssets(episodeId);
 
   const {
-    jobs,
+    jobs, mutate: mutateJobs,
     isLoading: isLoadingJobs,
     isError: isJobsError,
   } = useJobs(episodeId);
@@ -79,10 +81,11 @@ export default function EpisodeDetailPage() {
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelResult, setCancelResult] = useState<{ count: number; message: string } | null>(null);
 
-  // Update polling state based on active jobs
   useEffect(() => {
-    setShouldPoll(isRunning || false);
-  }, [isRunning]);
+    if (isRunning === false) {
+      void Promise.all([mutateEpisode(), mutateAssets(), mutateJobs()]);
+    }
+  }, [isRunning, pipelineStatus?.episode_status, mutateEpisode, mutateAssets, mutateJobs]);
 
   // Handlers
   const handleViewAsset = (asset: Asset) => {
@@ -100,13 +103,13 @@ export default function EpisodeDetailPage() {
     setTriggerError(null);
 
     try {
-      await api.runStage1(episodeId);
+      if (fixture) await api.runFixture(episodeId);
+      else await api.runStage1(episodeId);
+      watchDispatch();
 
-      // Start polling for status updates
-      setShouldPoll(true);
 
       // Refresh data
-      await Promise.all([mutateEpisode(), mutatePipeline(), mutateAssets()]);
+      await Promise.all([mutateEpisode(), mutatePipeline(), mutateAssets(), mutateJobs()]);
     } catch (err) {
       if (isApiError(err)) {
         setTriggerError(err.message);
@@ -124,12 +127,11 @@ export default function EpisodeDetailPage() {
 
     try {
       await api.runFullPipeline(episodeId);
+      watchDispatch();
 
-      // Start polling for status updates
-      setShouldPoll(true);
 
       // Refresh data
-      await Promise.all([mutateEpisode(), mutatePipeline(), mutateAssets()]);
+      await Promise.all([mutateEpisode(), mutatePipeline(), mutateAssets(), mutateJobs()]);
     } catch (err) {
       if (isApiError(err)) {
         setTriggerError(err.message);
@@ -151,11 +153,9 @@ export default function EpisodeDetailPage() {
       const result = response.data;
       setCancelResult({ count: result.cancelled_count, message: result.message });
 
-      // Stop polling since jobs are cancelled
-      setShouldPoll(false);
 
       // Refresh all data
-      await Promise.all([mutateEpisode(), mutatePipeline(), mutateAssets()]);
+      await Promise.all([mutateEpisode(), mutatePipeline(), mutateAssets(), mutateJobs()]);
     } catch (err) {
       if (isApiError(err)) {
         setTriggerError(`Failed to cancel jobs: ${err.message}`);
@@ -254,13 +254,13 @@ export default function EpisodeDetailPage() {
                 >
                   Run Stage 1
                 </Button>
-                <Button
+                {!fixture && <Button
                   onClick={handleRunFullPipeline}
                   loading={isTriggering}
                   disabled={isRunning}
                 >
                   Run Full Pipeline
-                </Button>
+                </Button>}
               </>
             )}
             {isRunning && (
@@ -285,14 +285,15 @@ export default function EpisodeDetailPage() {
 
       {/* Pipeline Failure Panel */}
       <EpisodeFailurePanel
+        fixture={fixture}
         jobs={jobs}
         isLoading={isLoadingJobs}
         isError={isJobsError}
         episodeId={episodeId}
         onRetryStarted={() => {
-          setShouldPoll(true);
+          watchDispatch();
           // Refresh all data
-          Promise.all([mutateEpisode(), mutatePipeline(), mutateAssets()]);
+          Promise.all([mutateEpisode(), mutatePipeline(), mutateAssets(), mutateJobs()]);
         }}
       />
 

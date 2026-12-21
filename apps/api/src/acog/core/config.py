@@ -6,9 +6,10 @@ providing type-safe access to all application settings.
 """
 
 from functools import lru_cache
-from typing import Literal
+from pathlib import Path
+from typing import Literal, Self
 
-from pydantic import Field, computed_field
+from pydantic import Field, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -72,14 +73,16 @@ class Settings(BaseSettings):
 
     # S3/MinIO
     s3_endpoint_url: str | None = None  # None for real AWS S3
-    s3_access_key: str = Field(..., description="S3 access key")
-    s3_secret_key: str = Field(..., description="S3 secret key")
+    s3_access_key: str = Field("", description="S3 access key")
+    s3_secret_key: str = Field("", description="S3 secret key")
     s3_bucket_assets: str = "acog-assets"
     s3_bucket_scripts: str = "acog-scripts"
     s3_region: str = "us-east-1"
 
     # OpenAI
-    openai_api_key: str = Field(..., description="OpenAI API key")
+    text_mode: Literal["live", "fixture"] = "live"
+    fixture_dir: Path = Path(".fixture-assets")
+    openai_api_key: str = Field("", description="OpenAI API key")
     openai_model_planning: str = "gpt-4o"
     openai_model_scripting: str = "gpt-4o-mini"
     openai_model_metadata: str = "gpt-4o-mini"
@@ -102,6 +105,31 @@ class Settings(BaseSettings):
     cors_allow_credentials: bool = True
     cors_allow_methods: list[str] = ["*"]
     cors_allow_headers: list[str] = ["*"]
+
+    @model_validator(mode="after")
+    def check_provider_mode(self) -> Self:
+        if self.text_mode == "fixture":
+            if self.environment != "development" or self.media_mode != "fake":
+                raise ValueError("Fixtures require development and fake media")
+            if any(
+                (
+                    self.openai_api_key,
+                    self.elevenlabs_api_key,
+                    self.heygen_api_key,
+                    self.runway_api_key,
+                    self.youtube_client_secret,
+                    self.s3_access_key,
+                    self.s3_secret_key,
+                    self.s3_endpoint_url,
+                )
+            ):
+                raise ValueError("Remove provider and storage credentials before using fixtures")
+            self.openai_model_planning = "fixture"
+            self.openai_model_scripting = "fixture"
+            self.openai_model_metadata = "fixture"
+        elif not (self.openai_api_key and self.s3_access_key and self.s3_secret_key):
+            raise ValueError("Live mode requires OpenAI and S3 credentials")
+        return self
 
     @computed_field
     @property

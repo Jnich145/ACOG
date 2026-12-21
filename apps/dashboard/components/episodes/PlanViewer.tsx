@@ -236,7 +236,7 @@ export function PlanViewer({ plan }: PlanViewerProps) {
                       {section.transition_to_next && (
                         <div className="pt-2 border-t border-gray-100">
                           <span className="text-xs text-gray-500 uppercase tracking-wide">Transition</span>
-                          <p className="text-sm text-gray-600 italic mt-1">"{section.transition_to_next}"</p>
+                          <p className="text-sm text-gray-600 italic mt-1">“{section.transition_to_next}”</p>
                         </div>
                       )}
                     </div>

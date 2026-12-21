@@ -47,7 +47,7 @@ class TestInMemoryRateLimiter:
         # Client B should still have full limit
         is_allowed, remaining = limiter.is_allowed("client-b")
         assert is_allowed is True
-        assert remaining == 0  # 2 - 1 - 1 = 0
+        assert remaining == 1  # First request against an independent two-request limit.
 
     def test_max_requests_property(self) -> None:
         """max_requests property should return configured value."""

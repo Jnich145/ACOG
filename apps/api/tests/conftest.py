@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 # Set test environment before importing application
@@ -22,10 +23,12 @@ os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL",
     "postgresql://acog:acog_dev_password@localhost:5432/acog_test",
 )
-os.environ["REDIS_URL"] = "redis://localhost:6379/1"
+os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/1")
 os.environ["S3_ACCESS_KEY"] = "test"
 os.environ["S3_SECRET_KEY"] = "test"
-os.environ["OPENAI_API_KEY"] = "sk-test-key"
+os.environ["TEXT_MODE"] = "live"
+os.environ["OPENAI_API_KEY"] = "test-placeholder"
+os.environ["S3_ENDPOINT_URL"] = "http://127.0.0.1:1"
 
 from acog.core.database import Base, get_db
 from acog.main import app
@@ -33,21 +36,10 @@ from acog.main import app
 
 # Test database setup
 TEST_DATABASE_URL = os.environ["DATABASE_URL"]
+if not (make_url(TEST_DATABASE_URL).database or "").endswith("_test"):
+    raise RuntimeError("TEST_DATABASE_URL must point to a disposable *_test database")
 engine = create_engine(TEST_DATABASE_URL)
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-
-
-def override_get_db() -> Generator[Session, None, None]:
-    """Override database dependency for tests."""
-    db = TestingSessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
-
-
-# Override the dependency
-app.dependency_overrides[get_db] = override_get_db
 
 
 @pytest.fixture(scope="session")
@@ -74,7 +66,7 @@ def db(setup_database: None) -> Generator[Session, None, None]:
     """
     connection = engine.connect()
     transaction = connection.begin()
-    session = TestingSessionLocal(bind=connection)
+    session = TestingSessionLocal(bind=connection, join_transaction_mode="create_savepoint")
 
     yield session
 
@@ -84,12 +76,16 @@ def db(setup_database: None) -> Generator[Session, None, None]:
 
 
 @pytest.fixture
-def client(setup_database: None) -> Generator[TestClient, None, None]:
+def client(db: Session) -> Generator[TestClient, None, None]:
     """
     Provide a test client for API testing.
     """
-    with TestClient(app) as test_client:
-        yield test_client
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.pop(get_db, None)
 
 
 @pytest.fixture

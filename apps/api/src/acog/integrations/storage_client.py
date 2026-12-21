@@ -115,6 +115,8 @@ class StorageClient:
         """
         self._settings = settings or get_settings()
 
+        if self._settings.text_mode == "fixture":
+            raise ValueError("Object storage is disabled in fixture mode")
         self._endpoint_url = endpoint_url or self._settings.s3_endpoint_url
         self._access_key = access_key or self._settings.s3_access_key
         self._secret_key = secret_key or self._settings.s3_secret_key

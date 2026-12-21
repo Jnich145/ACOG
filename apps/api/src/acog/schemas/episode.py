@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from acog.models.enums import EpisodeStatus, IdeaSource, Priority
 from acog.schemas.common import ApiResponse, PaginationMeta
@@ -330,6 +330,18 @@ class EpisodeResponse(BaseModel):
         # Extract idea_brief from idea JSONB
         idea_brief = episode.idea.get("brief") if episode.idea else None
 
+        script = None
+        if include_script and episode.script:
+            metadata = episode.script_metadata
+            try:
+                script = ScriptContent.model_validate({
+                    **(metadata if isinstance(metadata, dict) else {}),
+                    "full_text": episode.script,
+                })
+            except ValidationError:
+                # Preserve readable text from older episodes even when optional fields drift.
+                script = ScriptContent(full_text=episode.script)
+
         # Build pipeline state
         pipeline_state = None
         if episode.pipeline_state:
@@ -361,7 +373,7 @@ class EpisodeResponse(BaseModel):
             notes=episode.idea.get("notes"),
             auto_advance=episode.idea.get("auto_advance", False),
             plan=episode.plan if include_plan else None,
-            script=None,  # Would need to parse from episode.script
+            script=script,
             metadata=episode.episode_meta,
             pipeline_state=pipeline_state,
             asset_count=episode.asset_count if hasattr(episode, "asset_count") else 0,

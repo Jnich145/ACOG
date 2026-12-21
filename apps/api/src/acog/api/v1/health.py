@@ -58,7 +58,10 @@ async def health_check(
         pass
 
     # S3/MinIO health check
-    s3_status = await check_s3(settings)
+    s3_status = (
+        {"status": "healthy", "message": "Local fixture artifacts. S3 disabled."}
+        if settings.text_mode == "fixture" else await check_s3(settings)
+    )
     checks["storage"] = s3_status
     if s3_status["status"] != "healthy":
         # Storage failure is degraded, not unhealthy
@@ -212,3 +215,9 @@ async def check_s3(settings: Settings) -> dict[str, Any]:
             "status": "unhealthy",
             "message": f"S3/MinIO connection failed: {str(e)}",
         }
+
+
+@router.get("/mode")
+def runtime_mode(settings: Settings = Depends(get_settings)) -> dict[str, str]:
+    """Expose provider mode without any credentials."""
+    return {"text_mode": settings.text_mode, "media_mode": settings.media_mode}

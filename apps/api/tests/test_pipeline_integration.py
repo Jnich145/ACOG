@@ -5,123 +5,25 @@ These tests verify the pipeline stages work correctly without
 making actual API calls to OpenAI, ElevenLabs, HeyGen, or Runway.
 """
 
-from typing import Any
-from unittest.mock import MagicMock, patch
-from uuid import UUID, uuid4
+from uuid import uuid4
 
-import pytest
 from sqlalchemy.orm import Session
 
-from acog.models.channel import Channel
+from acog.integrations.fixtures import TITLE, FixtureClient
+from acog.models.enums import EpisodeStatus
 from acog.models.episode import Episode
-from acog.models.enums import EpisodeStatus, IdeaSource
-from acog.services.planning import EpisodePlan, PlanningService, Section
-from acog.services.scripting import GeneratedScript, ScriptService, ScriptSection
+from acog.services.planning import EpisodePlan, PlanningService
+from acog.services.scripting import ScriptService
 
 
-@pytest.fixture
-def mock_openai_response() -> dict[str, Any]:
-    """Mock OpenAI API response."""
-    return {
-        "id": "chatcmpl-123",
-        "object": "chat.completion",
-        "created": 1677652288,
-        "model": "gpt-4o",
-        "choices": [
-            {
-                "index": 0,
-                "message": {
-                    "role": "assistant",
-                    "content": "Test response",
-                },
-                "finish_reason": "stop",
-            }
-        ],
-        "usage": {
-            "prompt_tokens": 100,
-            "completion_tokens": 50,
-            "total_tokens": 150,
-        },
-    }
-
-
-@pytest.fixture
-def sample_episode_plan() -> EpisodePlan:
-    """Create a sample episode plan for testing."""
-    return EpisodePlan(
-        title_suggestion="Test Episode Title",
-        topic_summary="A test episode about testing",
-        hook="Did you know testing is important?",
-        target_audience="Developers",
-        key_points=["Point 1", "Point 2", "Point 3"],
-        sections=[
-            Section(
-                title="Introduction",
-                duration_seconds=30,
-                key_points=["Opening hook"],
-                broll_suggestions=["B-roll of office"],
-                talking_points=["Welcome viewers"],
-            ),
-            Section(
-                title="Main Content",
-                duration_seconds=180,
-                key_points=["Main point"],
-                broll_suggestions=["B-roll of code"],
-                talking_points=["Explain concept"],
-            ),
-            Section(
-                title="Conclusion",
-                duration_seconds=30,
-                key_points=["Summary"],
-                broll_suggestions=["B-roll of success"],
-                talking_points=["Call to action"],
-            ),
-        ],
-        call_to_action="Subscribe for more!",
-        estimated_total_duration_seconds=240,
-    )
-
-
-class TestPlanningServiceWithMocks:
-    """Tests for PlanningService with mocked OpenAI."""
-
-    @patch("acog.services.planning.OpenAIClient")
-    def test_generate_plan_returns_episode_plan(
-        self,
-        mock_openai_class: MagicMock,
-        db: Session,
-        created_channel: Channel,
-        sample_episode_plan: EpisodePlan,
-    ) -> None:
-        """PlanningService should return a structured EpisodePlan."""
-        # Setup mock
-        mock_client = MagicMock()
-        mock_openai_class.return_value = mock_client
-        mock_client.chat_completion_with_json.return_value = (
-            sample_episode_plan.model_dump(),
-            {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 150},
-        )
-
-        # Create episode
-        episode = Episode(
-            channel_id=created_channel.id,
-            title="Test Episode",
-            slug="test-episode",
-            status=EpisodeStatus.IDEA,
-            idea_source=IdeaSource.MANUAL,
-            idea={"topic": "Testing in Python", "brief": "How to write tests"},
-            priority=0,
-        )
-        db.add(episode)
-        db.commit()
-        db.refresh(episode)
-
-        # Test planning service
-        service = PlanningService(db=db)
-
-        # The actual implementation would call OpenAI
-        # For now, verify the service can be instantiated
-        assert service is not None
+def test_generate_plan_persists_validated_response(db: Session, created_episode: Episode) -> None:
+    service = PlanningService(db=db, openai_client=FixtureClient())
+    result = service.generate_plan(episode_id=created_episode.id, topic=TITLE)
+    db.refresh(created_episode)
+    assert EpisodePlan.model_validate(created_episode.plan) == result.plan
+    assert result.plan.title_suggestion == TITLE
+    assert result.usage.total_tokens == 0
+    assert created_episode.is_stage_complete("planning")
 
 
 class TestScriptServiceWithMocks:

@@ -44,7 +44,7 @@ async function fetcher<T>(
   const res = await fetch(`${API_BASE}${url}`, {
     ...options,
     headers: {
-      "Content-Type": "application/json",
+      ...(options?.body ? { "Content-Type": "application/json" } : {}),
       ...options?.headers,
     },
   });
@@ -55,7 +55,7 @@ async function fetcher<T>(
 
     try {
       const errorData = await res.json();
-      errorMessage = errorData.detail || errorData.message || errorMessage;
+      errorMessage = errorData.detail || errorData.error?.message || errorData.message || errorMessage;
       details = errorData;
     } catch {
       // Failed to parse error response
@@ -79,6 +79,14 @@ export async function swrFetcher<T>(url: string): Promise<T> {
  * API client with typed methods for all endpoints
  */
 export const api = {
+  fixtureFile: (assetId: string) => `${API_BASE}/assets/${assetId}/fixture`,
+  mode: () => fetcher<{text_mode: "fixture" | "live", media_mode: "fake" | "real"}>("/health/mode"),
+  runFixture: (episodeId: string) =>
+    fetcher<ApiResponse<PipelineTriggerResponse>>(
+      `/pipeline/episodes/${episodeId}/run-stage-1?fixture_only=true`,
+      { method: "POST" }
+    ),
+
   // =========================================================================
   // Channels
   // =========================================================================

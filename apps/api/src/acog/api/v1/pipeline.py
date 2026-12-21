@@ -8,38 +8,45 @@ This module integrates with Celery workers to dispatch tasks.
 import logging
 from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from acog.core.config import get_settings
 from acog.core.database import get_db
 from acog.core.exceptions import NotFoundError, ValidationError
+from acog.models.enums import EpisodeStatus, JobStatus, PipelineStage
 from acog.models.episode import Episode
 from acog.models.job import Job
-from acog.models.enums import EpisodeStatus, JobStatus, PipelineStage
 from acog.schemas.common import ApiResponse
 from acog.schemas.job import PipelineTriggerRequest, PipelineTriggerResponse, RunFromStageRequest
+from acog.workers.tasks.orchestrator import (
+    PIPELINE_STAGE_ORDER,
+    run_full_pipeline,
+    run_pipeline_from_stage,
+    run_stage_1_pipeline,
+)
 
 # Import Celery tasks for dispatching
 from acog.workers.tasks.pipeline import (
-    run_planning_stage,
-    run_scripting_stage,
-    run_metadata_stage,
     run_audio_stage,
     run_avatar_stage,
     run_broll_stage,
-)
-from acog.workers.tasks.orchestrator import (
-    run_stage_1_pipeline,
-    run_full_pipeline,
-    run_pipeline_from_stage,
-    PIPELINE_STAGE_ORDER,
+    run_metadata_stage,
+    run_planning_stage,
+    run_scripting_stage,
 )
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter()
+def restrict_fixture_pipeline(request: Request) -> None:
+    if (get_settings().text_mode == "fixture" and request.method == "POST"
+            and request.scope["endpoint"] is not run_episode_stage_1):
+        raise HTTPException(status_code=409, detail="Fixture mode supports only Stage 1")
+
+
+router = APIRouter(dependencies=[Depends(restrict_fixture_pipeline)])
 
 
 # Map pipeline stages to their Celery task functions
@@ -404,8 +411,8 @@ async def get_pipeline_status(
                 }
                 for j in jobs
                 if j.status in [JobStatus.QUEUED, JobStatus.RUNNING]
-                # Exclude orchestrator pseudo-stages (full_pipeline, stage_1)
-                and j.stage in [s.value for s in PipelineStage]
+                # Stage 1 tracks its parent through every stage boundary.
+                and (j.stage == "stage_1_pipeline" or j.stage in [s.value for s in PipelineStage])
             ],
         }
     )
@@ -423,6 +430,7 @@ async def get_pipeline_status(
 )
 async def run_episode_stage_1(
     episode_id: UUID,
+    fixture_only: bool = False,
     db: Session = Depends(get_db),
 ) -> ApiResponse[PipelineTriggerResponse]:
     """
@@ -444,10 +452,15 @@ async def run_episode_stage_1(
         NotFoundError: If episode not found
         ValidationError: If episode is not in valid state
     """
+    mode = get_settings().text_mode
+    if fixture_only and mode != "fixture":
+        raise HTTPException(status_code=409, detail="Fixture mode required")
+
     # Get episode
     episode = (
         db.query(Episode)
         .filter(Episode.id == episode_id, Episode.deleted_at.is_(None))
+        .with_for_update()
         .first()
     )
     if not episode:
@@ -487,10 +500,12 @@ async def run_episode_stage_1(
             details={"active_job_count": active_jobs},
         )
 
-    # Create a placeholder job for tracking the overall Stage 1 pipeline
+    # Reserve the task ID before publishing so a fast worker can find its parent.
+    task_id = str(uuid4())
     job = Job(
         episode_id=episode_id,
         stage="stage_1_pipeline",
+        celery_task_id=task_id,
         status=JobStatus.QUEUED,
         input_params={},
     )
@@ -498,17 +513,23 @@ async def run_episode_stage_1(
     db.commit()
     db.refresh(job)
 
-    # Dispatch the Stage 1 pipeline Celery task
-    celery_task = run_stage_1_pipeline.delay(str(episode_id))
-    job.celery_task_id = celery_task.id
-    db.commit()
+    # Pass the selected mode explicitly to prevent accidental live execution.
+    try:
+        run_stage_1_pipeline.apply_async(
+            args=[str(episode_id)], kwargs={"expected_mode": mode}, task_id=task_id
+        )
+    except Exception as error:
+        logger.exception("Failed to dispatch Stage 1")
+        job.fail("Stage 1 could not be queued")
+        db.commit()
+        raise HTTPException(status_code=503, detail="Stage 1 could not be queued") from error
 
     logger.info(
         f"Dispatched Stage 1 pipeline for episode {episode_id}",
         extra={
             "episode_id": str(episode_id),
             "job_id": str(job.id),
-            "celery_task_id": celery_task.id,
+            "celery_task_id": task_id,
         },
     )
 
@@ -848,6 +869,7 @@ async def cancel_stale_jobs(
         Count of cancelled jobs and details
     """
     from datetime import timedelta
+
     from acog.workers.tasks.maintenance import is_task_actually_running
 
     cutoff_time = datetime.now(UTC) - timedelta(minutes=max_age_minutes)

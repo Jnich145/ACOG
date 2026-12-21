@@ -1,0 +1,52 @@
+name: Stage 1 verification
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verification-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_FILE: compose.demo.yml
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24.21.0"
+          cache: npm
+          cache-dependency-path: apps/dashboard/package-lock.json
+      - name: Review helper contracts
+        run: python3 -B -m unittest discover -s .github/scripts
+      - name: Build dashboard and start isolated fixture services
+        run: docker compose up -d --build --wait --wait-timeout 150
+      - name: Run API tests in a separate database
+        run: |
+          docker compose exec -T postgres createdb -U demo demo_test
+          docker compose exec -T api pytest
+      - name: Verify dashboard and exercise recovery in Chromium
+        working-directory: apps/dashboard
+        run: |
+          npm ci --ignore-scripts
+          npm audit --omit=dev --audit-level=high
+          npm run type-check
+          npm run lint
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - if: failure()
+        run: docker compose logs --tail 60 api worker dashboard
+      - if: always()
+        run: docker compose down --volumes
