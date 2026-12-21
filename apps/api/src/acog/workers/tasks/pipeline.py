@@ -56,6 +56,15 @@ from acog.workers.utils import (
 logger = logging.getLogger(__name__)
 
 
+def _configured_id(value: object, field: str) -> str | None:
+    """Allow absent media settings, but reject invalid choices before generation."""
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not value.strip() or value != value.strip():
+        raise ValidationError(message=f"Invalid {field}", field=field)
+    return value
+
+
 def _require_upload(
     result: UploadResult | None, stage: str, episode_id: str
 ) -> UploadResult:
@@ -1277,9 +1286,9 @@ def run_audio_stage(
             # Get voice settings from channel
             channel = episode.channel
             voice_settings_dict = channel.get_voice_settings()
-            voice_id = voice_settings_dict.get("voice_id")
+            voice_id = _configured_id(voice_settings_dict.get("voice_id"), "voice_id")
 
-            if not isinstance(voice_id, str) or not voice_id.strip():
+            if voice_id is None:
                 # Use default voice
                 voice_id = ElevenLabsClient.DEFAULT_VOICES["rachel"]
                 logger.warning(
@@ -1540,9 +1549,9 @@ def run_avatar_stage(
             # Get avatar settings from channel
             channel = episode.channel
             avatar_settings = channel.get_avatar_settings()
-            avatar_id = avatar_settings.get("avatar_id")
+            avatar_id = _configured_id(avatar_settings.get("avatar_id"), "avatar_id")
 
-            if not isinstance(avatar_id, str) or not avatar_id.strip():
+            if avatar_id is None:
                 # Use default avatar
                 avatar_id = HeyGenClient.DEFAULT_AVATARS["josh"]
                 logger.warning(

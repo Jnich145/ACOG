@@ -10,12 +10,13 @@ from sqlalchemy.orm import Session
 from acog.core.config import Settings
 from acog.core.exceptions import ExternalServiceError, PipelineError, ValidationError
 from acog.integrations.elevenlabs_client import ElevenLabsClient
+from acog.integrations.fixtures import FixtureClient
 from acog.models import Asset, AssetType, Episode
 from acog.services.metadata import MetadataService
 from acog.services.planning import PlanningService
 from acog.services.scripting import ScriptService
 from acog.workers.celery_app import calculate_retry_countdown
-from acog.workers.tasks.pipeline import _require_upload
+from acog.workers.tasks.pipeline import _configured_id, _require_upload
 
 
 def test_settings_derived_values_follow_config() -> None:
@@ -46,7 +47,14 @@ def test_assets_are_explicit_and_exclude_deleted(
         assert data["asset_count"] == 1
         assert data["assets"] == []
     assets = client.get(path + "?include_assets=true").json()["data"]["assets"]
-    assert [asset["uri"] for asset in assets] == ["fixture://current"]
+    assert len(assets) == 1
+    assert set(assets[0]) == {"id", "type", "filename"}
+    active = (
+        db.query(Asset)
+        .filter(Asset.episode_id == created_episode.id, Asset.deleted_at.is_(None))
+        .one()
+    )
+    assert assets[0]["id"] == str(active.id)
 
 
 def test_malformed_legacy_state_cannot_complete_stage(created_episode: Episode) -> None:
@@ -98,3 +106,22 @@ def test_subscription_requires_object() -> None:
 def test_retry_schedule_uses_stage_cap_and_fallback() -> None:
     assert calculate_retry_countdown("planning", 10) == 120
     assert calculate_retry_countdown("other", 1) == 40
+
+
+def test_editorial_preferences_reach_provider_prompt(db: Session, created_episode: Episode) -> None:
+    created_episode.script = "Public transit"
+    provider = Mock(wraps=FixtureClient())
+    service = MetadataService(db, provider)
+    service.regenerate_thumbnail_prompts(created_episode.id, "ink drawing")
+    prompt = provider.complete_with_schema.call_args.kwargs["messages"][0]["content"]
+    assert "Thumbnail style: ink drawing" in prompt
+
+
+@pytest.mark.parametrize("field", ["voice_id", "avatar_id"])
+def test_default_provider_selection_is_only_for_missing_values(field: str) -> None:
+    assert _configured_id(None, field) is None
+    assert _configured_id("", field) is None
+    assert _configured_id("sample", field) == "sample"
+    for value in (23, "   ", {}, " leading"):
+        with pytest.raises(ValidationError, match=field):
+            _configured_id(value, field)

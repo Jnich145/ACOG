@@ -12,9 +12,16 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from acog.models.asset import Asset
-from acog.models.enums import EpisodeStatus, IdeaSource, Priority
-from acog.schemas.asset import AssetResponse
+from acog.models.enums import AssetType, EpisodeStatus, IdeaSource, Priority
 from acog.schemas.common import ApiResponse, PaginationMeta
+
+
+class EpisodeAsset(BaseModel):
+    """An asset reference without storage paths or provider metadata."""
+
+    id: UUID
+    type: AssetType
+    filename: str | None
 
 
 class StageStatus(BaseModel):
@@ -298,7 +305,7 @@ class EpisodeResponse(BaseModel):
 
     # Asset summary
     asset_count: int = Field(default=0, description="Number of assets")
-    assets: list[AssetResponse] = Field(default_factory=list, description="Associated assets")
+    assets: list[EpisodeAsset] = Field(default_factory=list, description="Associated assets")
 
     # Publishing
     published_url: str | None = Field(description="Published video URL")
@@ -380,7 +387,7 @@ class EpisodeResponse(BaseModel):
             pipeline_state=pipeline_state,
             asset_count=episode.asset_count if hasattr(episode, "asset_count") else 0,
             assets=[
-                AssetResponse.from_model(asset)
+                EpisodeAsset(id=asset.id, type=asset.type, filename=asset.name)
                 for asset in episode.assets.filter(Asset.deleted_at.is_(None)).order_by(Asset.id)
             ] if include_assets else [],
             published_url=episode.published_url,

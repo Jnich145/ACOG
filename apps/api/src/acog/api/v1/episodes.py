@@ -246,7 +246,7 @@ async def list_episodes(
 async def get_episode(
     episode_id: UUID,
     db: Session = Depends(get_db),
-    include_assets: bool = Query(default=False, description="Include active assets and storage metadata"),
+    include_assets: bool = Query(default=False, description="Include active asset references"),
     include_plan: bool = Query(default=True, description="Include full plan"),
     include_script: bool = Query(default=True, description="Include full script"),
 ) -> ApiResponse[EpisodeResponse]:

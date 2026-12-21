@@ -39,7 +39,7 @@ The browser suite creates synthetic records in the demo database. The Python sui
 
 ## Local results · 2026-12-21
 
-After a clean reset, the API suite passed 68 tests. The dashboard passed type checking, ESLint, production build, full npm audit and four Chromium scenarios. Eight review-helper tests and workflow syntax checks passed. The hosted model path was tested with stubs only.
+After a clean reset, the API suite passed 71 tests. The dashboard passed type checking, ESLint, production build, full npm audit and four Chromium scenarios. Eight review-helper tests and workflow syntax checks passed. The hosted model path was tested with stubs only.
 
 | Scenario | Planning jobs | Scripting jobs | Metadata jobs | Final files |
 | --- | ---: | ---: | ---: | ---: |
@@ -51,4 +51,4 @@ The browser checked the original plan ID, downloaded and read the formatted narr
 
 The checks run inside the development image with the committed Poetry lockfile. Compared with `b1c1377`, Ruff went from 77 findings to zero in source and tests. Strict mypy went from 77 errors to zero across 50 source files. The CI job runs both checks before pytest. The tests use mocks for external provider responses. They do not exercise live generation, publishing or billing.
 
-The episode detail endpoint returns the asset count by default. Pass `?include_assets=true` to include active asset records with storage metadata. List responses omit those records. The regeneration helpers now use optional title and thumbnail preferences when supplied.
+The episode detail endpoint returns the asset count by default. Pass `?include_assets=true` to include active asset IDs, types and filenames without storage metadata. List responses omit those records. The regeneration helpers now use optional title and thumbnail preferences when supplied.
