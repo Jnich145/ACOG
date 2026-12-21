@@ -39,7 +39,7 @@ The browser suite creates synthetic records in the demo database. The Python sui
 
 ## Local results · 2026-12-21
 
-After a clean reset, the API suite passed 71 tests. The dashboard passed type checking, ESLint, production build, full npm audit and four Chromium scenarios. Eight review-helper tests and workflow syntax checks passed. The hosted model path was tested with stubs only.
+After a clean reset, the API suite passed 73 tests. The dashboard passed type checking, ESLint, production build, full npm audit and four Chromium scenarios. Eight review-helper tests and workflow syntax checks passed. The hosted model path was tested with stubs only.
 
 | Scenario | Planning jobs | Scripting jobs | Metadata jobs | Final files |
 | --- | ---: | ---: | ---: | ---: |

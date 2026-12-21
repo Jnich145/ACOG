@@ -1,5 +1,6 @@
 """Edge cases for the API, workers and third-party boundaries. No provider calls."""
 
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from unittest.mock import Mock, patch
 
@@ -11,11 +12,12 @@ from acog.core.config import Settings
 from acog.core.exceptions import ExternalServiceError, PipelineError, ValidationError
 from acog.integrations.elevenlabs_client import ElevenLabsClient
 from acog.integrations.fixtures import FixtureClient
-from acog.models import Asset, AssetType, Episode
+from acog.models import Asset, AssetType, Episode, EpisodeStatus, Job, JobStatus
 from acog.services.metadata import MetadataService
 from acog.services.planning import PlanningService
 from acog.services.scripting import ScriptService
 from acog.workers.celery_app import calculate_retry_countdown
+from acog.workers.tasks import pipeline
 from acog.workers.tasks.pipeline import _configured_id, _require_upload
 
 
@@ -36,6 +38,7 @@ def test_assets_are_explicit_and_exclude_deleted(
             Asset(
                 episode_id=created_episode.id,
                 type=AssetType.SCRIPT,
+                name="internal/episode/script.md",
                 uri="fixture://deleted" if deleted else "fixture://current",
                 deleted_at=deleted,
             )
@@ -54,7 +57,9 @@ def test_assets_are_explicit_and_exclude_deleted(
         .filter(Asset.episode_id == created_episode.id, Asset.deleted_at.is_(None))
         .one()
     )
-    assert assets[0]["id"] == str(active.id)
+    assert assets == [
+        {"id": str(active.id), "type": AssetType.SCRIPT.value, "filename": "script.md"}
+    ]
 
 
 def test_malformed_legacy_state_cannot_complete_stage(created_episode: Episode) -> None:
@@ -125,3 +130,37 @@ def test_default_provider_selection_is_only_for_missing_values(field: str) -> No
     for value in (23, "   ", {}, " leading"):
         with pytest.raises(ValidationError, match=field):
             _configured_id(value, field)
+
+
+@pytest.mark.parametrize("stage", ["audio", "avatar"])
+def test_invalid_configuration_stops_media_job(
+    db: Session, created_episode: Episode, stage: str
+) -> None:
+    created_episode.status = EpisodeStatus.AUDIO
+    created_episode.script = "[AVATAR: A test line]"
+    created_episode.pipeline_state = {
+        name: {"status": "completed"} for name in ("scripting", "metadata")
+    }
+    created_episode.channel.voice_profile = {"voice_id": "   "}
+    created_episode.channel.avatar_profile = {"avatar_id": 123}
+    db.commit()
+    task = pipeline.run_audio_stage if stage == "audio" else pipeline.run_avatar_stage
+    settings = Settings(_env_file=None, media_mode="real")
+    with (
+        patch.object(pipeline, "get_db_session", return_value=nullcontext(db)),
+        patch.object(pipeline, "get_settings", return_value=settings),
+        patch.object(pipeline, "ElevenLabsClient") as audio,
+        patch.object(pipeline, "HeyGenClient") as avatar,
+        patch.object(pipeline, "ScriptService") as scripts,
+        patch.object(task, "retry") as retry,
+    ):
+        scripts.return_value.extract_voiceover_text.return_value = "Sample"
+        result = task.run(str(created_episode.id))
+    retry.assert_not_called()
+    audio.assert_not_called()
+    avatar.assert_not_called()
+    assert not result["success"]
+    job = db.query(Job).filter_by(episode_id=created_episode.id, stage=stage).one()
+    assert job.status == JobStatus.FAILED
+    assert created_episode.status == EpisodeStatus.FAILED
+    assert created_episode.get_stage_status(stage) == "failed"

@@ -387,7 +387,11 @@ class EpisodeResponse(BaseModel):
             pipeline_state=pipeline_state,
             asset_count=episode.asset_count if hasattr(episode, "asset_count") else 0,
             assets=[
-                EpisodeAsset(id=asset.id, type=asset.type, filename=asset.name)
+                EpisodeAsset(
+                    id=asset.id,
+                    type=asset.type,
+                    filename=asset.name.replace("\\", "/").rsplit("/", 1)[-1] if asset.name else None,
+                )
                 for asset in episode.assets.filter(Asset.deleted_at.is_(None)).order_by(Asset.id)
             ] if include_assets else [],
             published_url=episode.published_url,

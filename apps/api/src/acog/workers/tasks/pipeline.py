@@ -1401,7 +1401,7 @@ def run_audio_stage(
             )
 
             retry_policy = get_retry_policy(stage)
-            if self.request.retries < retry_policy["max_retries"]:
+            if not isinstance(e, ValidationError) and self.request.retries < retry_policy["max_retries"]:
                 countdown = calculate_retry_countdown(stage, self.request.retries)
                 update_episode_pipeline_state(
                     db, episode_id, stage, "running",
@@ -1677,7 +1677,7 @@ def run_avatar_stage(
             )
 
             retry_policy = get_retry_policy(stage)
-            if self.request.retries < retry_policy["max_retries"]:
+            if not isinstance(e, ValidationError) and self.request.retries < retry_policy["max_retries"]:
                 countdown = calculate_retry_countdown(stage, self.request.retries)
                 update_episode_pipeline_state(
                     db, episode_id, stage, "running",
