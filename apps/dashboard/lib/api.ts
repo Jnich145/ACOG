@@ -79,6 +79,13 @@ export async function swrFetcher<T>(url: string): Promise<T> {
  * API client with typed methods for all endpoints
  */
 export const api = {
+  mode: () => fetcher<{text_mode: "fixture" | "live", media_mode: "fake" | "real"}>("/health/mode"),
+  runFixture: (episodeId: string) =>
+    fetcher<ApiResponse<PipelineTriggerResponse>>(
+      `/pipeline/episodes/${episodeId}/run-stage-1?fixture_only=true`,
+      { method: "POST" }
+    ),
+
   // =========================================================================
   // Channels
   // =========================================================================

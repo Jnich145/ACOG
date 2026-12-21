@@ -9,14 +9,13 @@ import type { PipelineStatusResponse } from "@/lib/types";
  * Supports polling when pipeline is running
  */
 export function usePipelineStatus(
-  episodeId: string | null,
-  shouldPoll: boolean = false
+  episodeId: string | null
 ) {
   const { data, error, isLoading, mutate } = useSWR<PipelineStatusResponse>(
     episodeId ? `/pipeline/episodes/${episodeId}/status` : null,
     swrFetcher,
     {
-      refreshInterval: shouldPoll ? 3000 : 0, // Poll every 3s when running
+      refreshInterval: (latest) => latest?.active_jobs?.length ? 3000 : 0, // Poll every 3s when running
       revalidateOnFocus: true,
       dedupingInterval: 1000,
     }

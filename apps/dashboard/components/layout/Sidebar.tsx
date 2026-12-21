@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import useSWR from "swr";
+import { api } from "@/lib/api";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
@@ -58,6 +60,8 @@ const navigation: NavItem[] = [
 
 export function Sidebar() {
   const pathname = usePathname();
+  const { data: mode } = useSWR("runtime-mode", api.mode);
+  if (pathname === "/demo") return null;
 
   return (
     <div className="flex h-full w-64 flex-col bg-gray-900">
@@ -85,6 +89,11 @@ export function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 space-y-1 px-3 py-4">
+        {mode?.text_mode === "fixture" && (
+          <Link href="/demo" className="block rounded-lg bg-teal-950 p-3 text-sm text-teal-100">
+            Fixture mode · Stage 1 demo
+          </Link>
+        )}
         {navigation.map((item) => {
           const isActive = pathname.startsWith(item.href);
           return (
